@@ -2,6 +2,7 @@
 
 import StaticArrays: SVector, SMatrix
 import LinearAlgebra: I, norm, ⋅
+import Bessels: besseli0
 import ..BoundingBoxes: BoundingBox
 import .InternalBoundingBoxes: InternalBoundingBox
 import .InternalBoundingBoxes
@@ -24,7 +25,7 @@ export FixedGeometry, Intersection, flip, IsInside, collision_normal,
     is_liminal,
     tortuosity_tensor,
     volume, surface,
-    permeability, surface_relaxation, surface_density, dwell_time,
+    permeability, permeability_probability, surface_relaxation, surface_density, dwell_time,
     R1, R2, off_resonance, relative_diffusivity, volume_density,
     additional_relative_diffusivity_factor, additional_volume_density_factor,
     susceptibility_off_resonance, off_resonance_gradient
@@ -481,6 +482,55 @@ end
 function permeability(geometry::FixedGeometry, intersection::Intersection)
     intersection.hit_gap && return Inf
     first(get_value(geometry.surface.permeability, intersection.property_indices))
+end
+
+"""Return the direction-specific probability of passing through a collision."""
+function permeability_probability(
+    geometry::FixedGeometry,
+    intersection::Intersection,
+    inside::IsInside,
+    timestep::Number,
+)
+    normed_rate = sqrt(timestep) * permeability(geometry, intersection)
+    base_probability = isinf(normed_rate) ? 1. :
+        1. - exp(-normed_rate) * besseli0(normed_rate)
+    iszero(base_probability) && return 0.
+
+    hit_volume = to_inside_index(geometry.geometry, intersection.indices)
+    isnothing(hit_volume) && return base_probability
+
+    density_factor = additional_volume_density_factor(
+        geometry, hit_volume, inside.inside_of,
+    )
+    diffusivity_factor = additional_relative_diffusivity_factor(
+        geometry, hit_volume, inside.inside_of,
+    )
+    if iszero(density_factor) || iszero(diffusivity_factor) ||
+       !isfinite(density_factor) || !isfinite(diffusivity_factor)
+        throw(ArgumentError(
+            "A permeable surface cannot connect a zero-density or zero-diffusivity pool; " *
+            "make the complete boundary impermeable.",
+        ))
+    end
+
+    activity_ratio = density_factor * sqrt(diffusivity_factor)
+    perfectly_permeable = intersection.hit_gap || isinf(normed_rate)
+    if perfectly_permeable 
+        if !isapprox(activity_ratio, 1.; rtol=1e-12, atol=1e-12)
+            throw(ArgumentError(
+                "A perfectly permeable surface or gap requires equal volume_density * " *
+                "sqrt(relative_diffusivity) on both sides.",
+            ))
+        end
+        return 1.
+    end
+
+    probability = base_probability * sqrt(density_factor * sqrt(diffusivity_factor))
+    probability > 1 && throw(ArgumentError(
+        "Permeability pass probability exceeds 1; the timestep is too large " *
+        "to model permeability accurately.",
+    ))
+    probability
 end
 
 """Return the surface-relaxation value associated with a collision state."""

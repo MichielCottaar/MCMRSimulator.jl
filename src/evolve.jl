@@ -9,7 +9,6 @@ module Evolve
 import StaticArrays: SVector, MVector
 import LinearAlgebra: norm, ⋅
 import Rotations
-import Bessels: besseli0
 import ..SequenceParts: SequencePart, MultSequencePart, InstantSequencePart, get_readouts, IndexedReadout, empty_sequence, GradientEvent, PulseEvent, parts, repetition_time
 import ..Methods: get_time
 import ..Spins: @spin_rng, Spin, Snapshot, stuck, SpinOrientationSum, get_sequence, orientation, SpinOrientation, static_vector_type, isinside
@@ -18,7 +17,7 @@ import ..Relax: relax!
 import ..Properties: GlobalProperties, stick_probability
 import ..Subsets: Subset, get_subset
 import ..Reflections: Reflection, possible_reflection_types, previous_hit, direction
-import ..Geometries.Internal: Intersection, detect_intersection, surface_relaxation, permeability, surface_density, dwell_time, FixedGeometry, to_inside_index, is_liminal, tortuosity_transform, IsInside, relative_diffusivity, volume_density
+import ..Geometries.Internal: Intersection, detect_intersection, surface_relaxation, permeability_probability, surface_density, dwell_time, FixedGeometry, to_inside_index, is_liminal, tortuosity_transform, IsInside, relative_diffusivity, volume_density
 import ..Geometries.Internal: update_property_indices!
 
 function _update_isinside!(spin::Spin, reflection::Reflection, geometry::FixedGeometry)
@@ -759,8 +758,9 @@ function draw_step!(spin::Spin{N}, simulation::Simulation{N}, parts::MultSequenc
                 end
             end
 
-            normed_rate = sqrt(timestep) * permeability(simulation.geometry, collision)
-            permeability_prob = isinf(normed_rate) ? 1. : (1. - exp(-normed_rate) * besseli0(normed_rate))
+            permeability_prob = permeability_probability(
+                simulation.geometry, collision, inside, timestep,
+            )
             passes_through = isone(permeability_prob) || !(iszero(permeability_prob) || rand() > permeability_prob)
             diffusivity_time_moved = isnothing(reflection) ? 0. : reflection.diffusivity_time_moved
             diffusivity_time_moved += segment_diffusivity * (1 - fraction_timestep) * use_distance * timestep

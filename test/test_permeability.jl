@@ -1,4 +1,77 @@
 @testset "test_permeability.jl" begin
+    @testset "Directional permeability uses the hit volume factor" begin
+        internal = mr.Geometries.Internal
+        theta = 0.1
+        timestep = 0.01
+        geometry = mr.fix(mr.Spheres(
+            radius=1.,
+            relative_diffusivity=4.,
+            volume_density=9.,
+            permeability=theta,
+        ))
+        outside_position = SVector(2., 0., 0.)
+        inside_position = SVector(0., 0., 0.)
+        outside = internal.isinside_fixed(geometry, outside_position)
+        inside = internal.isinside_fixed(geometry, inside_position)
+        enter = internal.detect_intersection(geometry, outside_position, inside_position)
+        leave = internal.detect_intersection(geometry, inside_position, outside_position)
+        activity_ratio = 9 * sqrt(4.)
+
+        uniform = mr.fix(mr.Spheres(radius=1., permeability=theta))
+        uniform_enter = internal.permeability_probability(
+            uniform,
+            internal.detect_intersection(uniform, outside_position, inside_position),
+            internal.isinside_fixed(uniform, outside_position),
+            timestep,
+        )
+
+        enter_probability = internal.permeability_probability(geometry, enter, outside, timestep)
+        leave_probability = internal.permeability_probability(geometry, leave, inside, timestep)
+        @test enter_probability ≈ uniform_enter * sqrt(activity_ratio)
+        @test leave_probability ≈ uniform_enter / sqrt(activity_ratio)
+        @test enter_probability / leave_probability ≈ activity_ratio
+    end
+
+    @testset "Permeability probability limits" begin
+        internal = mr.Geometries.Internal
+        outside_position = SVector(2., 0., 0.)
+        inside_position = SVector(0., 0., 0.)
+        timestep = 0.1
+
+        perfectly_permeable = mr.fix(mr.Spheres(
+            radius=1., relative_diffusivity=2., permeability=Inf,
+        ))
+        enter = internal.detect_intersection(
+            perfectly_permeable, outside_position, inside_position,
+        )
+        outside = internal.isinside_fixed(perfectly_permeable, outside_position)
+        @test_throws ArgumentError internal.permeability_probability(
+            perfectly_permeable, enter, outside, timestep,
+        )
+
+        too_permeable = mr.fix(mr.Spheres(
+            radius=1., relative_diffusivity=4., volume_density=9., permeability=5.,
+        ))
+        enter = internal.detect_intersection(too_permeable, outside_position, inside_position)
+        outside = internal.isinside_fixed(too_permeable, outside_position)
+        @test_throws ArgumentError internal.permeability_probability(
+            too_permeable, enter, outside, 10.,
+        )
+
+        zero_density = mr.fix(mr.Spheres(
+            radius=1., volume_density=0., permeability=0.1,
+        ))
+        enter = internal.detect_intersection(zero_density, outside_position, inside_position)
+        outside = internal.isinside_fixed(zero_density, outside_position)
+        @test_throws ArgumentError internal.permeability_probability(
+            zero_density, enter, outside, timestep,
+        )
+        impermeable = mr.fix(mr.Spheres(radius=1., volume_density=0., permeability=0.))
+        enter = internal.detect_intersection(impermeable, outside_position, inside_position)
+        outside = internal.isinside_fixed(impermeable, outside_position)
+        @test internal.permeability_probability(impermeable, enter, outside, timestep) == 0.
+    end
+
     for set_global in (false, true)
         @testset "Test single sphere for set_global=$set_global" begin
             Random.seed!(1234)
