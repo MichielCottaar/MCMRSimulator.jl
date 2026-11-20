@@ -6,11 +6,12 @@ import Random
 import MCMRSimulator as mr
 import MCMRSimulator.Geometries.Fix: fix
 import MCMRSimulator.Geometries.Internal: IsInside, isinside_fixed, relative_diffusivity, volume_density
-import MCMRSimulator.Geometries.Internal.Properties: get_value
+import MCMRSimulator.Geometries.Internal.Properties:
+    GeometryLeafProperties, GeometryVectorProperties, additional_product_factor, get_value
 import MCMRSimulator.Geometries.Internal: inside_sampling, volume_sampling
 import MCMRSimulator.Geometries.Internal.InternalBoundingBoxes: InternalBoundingBox
 
-@testset "Volume factors" begin
+    @testset "Volume factors" begin
     origin = SVector(0., 0., 0.)
     outside = SVector(3., 0., 0.)
     for (field, lookup) in ((:relative_diffusivity, relative_diffusivity), (:volume_density, volume_density))
@@ -192,6 +193,48 @@ import MCMRSimulator.Geometries.Internal.InternalBoundingBoxes: InternalBounding
         geometry = mr.Spheres(radius=1., volume_density=0.)
         simulation = mr.Simulation([], geometry=geometry, diffusivity=1.)
         @test_throws ArgumentError mr.Snapshot(1, simulation, mr.BoundingBox(0.1))
+    end
+
+    @testset "Additional property factor respects consumed leaves" begin
+        shared = GeometryLeafProperties(2.)
+        @test additional_product_factor(shared, (1,), (), identity) == 2.
+        @test additional_product_factor(shared, (1,), [(1,)], identity) == 0.5
+        @test additional_product_factor(shared, (1,), [(2,)], identity) == 1.
+        @test additional_product_factor(shared, (1,), [(1,), (2,)], identity) == 1.
+
+        independent = GeometryVectorProperties([2., 3.])
+        @test additional_product_factor(independent, (1,), [(2,)], identity) == 2.
+        @test additional_product_factor(independent, (1,), [(1,)], identity) == 0.5
+        @test additional_product_factor(independent, (1,), [(1,), (2,)], identity) == 0.5
+
+        positions = [SVector(0., 0., 0.), SVector(3., 0., 0.)]
+        geometry = fix(mr.Spheres(
+            radius=1.,
+            position=positions,
+            relative_diffusivity=[2., 3.],
+            volume_density=[4., 5.],
+        ))
+        hit_volume = only(isinside_fixed(geometry, positions[1]).inside_of)
+        other_volume = only(isinside_fixed(geometry, positions[2]).inside_of)
+        @test mr.Geometries.Internal.additional_relative_diffusivity_factor(
+            geometry, hit_volume, [other_volume],
+        ) == 2.
+        @test mr.Geometries.Internal.additional_volume_density_factor(
+            geometry, hit_volume, [other_volume],
+        ) == 4.
+
+        shared_geometry = fix(mr.Spheres(
+            radius=1., position=positions,
+            relative_diffusivity=2., volume_density=4.,
+        ))
+        shared_hit = only(isinside_fixed(shared_geometry, positions[1]).inside_of)
+        shared_other = only(isinside_fixed(shared_geometry, positions[2]).inside_of)
+        @test mr.Geometries.Internal.additional_relative_diffusivity_factor(
+            shared_geometry, shared_hit, [shared_other],
+        ) == 1.
+        @test mr.Geometries.Internal.additional_volume_density_factor(
+            shared_geometry, shared_hit, [shared_other],
+        ) == 1.
     end
 end
 

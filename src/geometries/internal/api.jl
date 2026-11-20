@@ -11,7 +11,7 @@ import .PhysicalGeometries.Transparents: IgnoreOverlapping
 import .InsideViews: InsideView
 import .PhysicalGeometries: get_intersection_params_requires_inside
 import .PhysicalGeometries.Transparents: SizeScaleOverride
-import .Properties: all_property_values, get_value, sum_values, prod_values
+import .Properties: all_property_values, get_value, sum_values, prod_values, additional_product_factor
 import .Susceptibility: susceptibility_off_resonance, off_resonance_gradient
 import .RayGridIntersection: ray_grid_intersections
 
@@ -26,6 +26,7 @@ export FixedGeometry, Intersection, flip, IsInside, collision_normal,
     volume, surface,
     permeability, surface_relaxation, surface_density, dwell_time,
     R1, R2, off_resonance, relative_diffusivity, volume_density,
+    additional_relative_diffusivity_factor, additional_volume_density_factor,
     susceptibility_off_resonance, off_resonance_gradient
 
 """
@@ -501,6 +502,7 @@ function dwell_time(geometry::FixedGeometry, intersection::Intersection)
 end
 
 for symbol in (:relative_diffusivity, :volume_density)
+    additional_factor = Symbol(:additional_, symbol, :_factor)
     @eval begin
         """Return the product of the active volume factors, counting each shared leaf once."""
         function $symbol(geometry::FixedGeometry, inside::IsInside)
@@ -511,6 +513,20 @@ for symbol in (:relative_diffusivity, :volume_density)
 
         function $symbol(geometry::FixedGeometry, position::SVector{3, Float64})
             $symbol(geometry, isinside_fixed(geometry, position))
+        end
+
+        """Return the factor contributed by entering or leaving the hit volume."""
+        function $additional_factor(
+            geometry::FixedGeometry,
+            hit_volume::Tuple,
+            already_inside,
+        )
+            additional_product_factor(
+                geometry.volume.$symbol,
+                hit_volume,
+                already_inside,
+                index -> to_property_index(geometry.geometry, index),
+            )
         end
     end
 end

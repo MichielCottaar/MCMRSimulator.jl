@@ -97,6 +97,46 @@ function sum_values(properties::GeometryProperties, indices)
     total
 end
 
+"""
+    additional_product_factor(properties, hit_volume, already_inside, to_property_index)
+
+Returns the factor by which the value or `properties` would change if entering/leaving the `hit_volume`.
+
+If `hit_volume` is in `already_inside` this is the factor when leaving, otherwise while entering.
+This is the factor change assuming that the properties are combined multiplicatively like for diffusivity or volume density (i.e., those using `prod_values`).
+
+Arguments:
+- `hit_volume`: inside (not property!) index of the volume corresponding to the the surface element that just got hit
+- `already_inside`: inside indices corresponding to the volume that the spin is already inside of
+- `to_property_index`: maps an inside index to the matching property-tree index
+"""
+function additional_product_factor(
+    properties::GeometryProperties,
+    hit_volume::Tuple,
+    already_inside,
+    to_property_index,
+)
+    property_index = to_property_index(hit_volume)
+    isnothing(property_index) && return one(eltype(properties))
+    value, consumed = get_value(properties, property_index)
+    inside_hit_volume = false
+    for other_index in already_inside
+        if other_index == hit_volume
+            inside_hit_volume = true
+            continue # this is not one of the other indices
+        end
+        other_property_index = to_property_index(other_index)
+        isnothing(other_property_index) && continue
+        _, other_consumed = get_value(properties, other_property_index)
+        consumed == other_consumed && return one(value)
+    end
+    if inside_hit_volume
+        return inv(value)
+    else
+        return value
+    end
+end
+
 """Multiply each distinct property-tree leaf once, assuming that the `indices` are ordered."""
 function prod_values(properties::GeometryProperties, indices)
     total = one(eltype(properties))
