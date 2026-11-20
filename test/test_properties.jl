@@ -187,6 +187,12 @@ import MCMRSimulator.Geometries.Internal.InternalBoundingBoxes: InternalBounding
         @test all(isempty(index) || first(index)[1][1] == 1 for index in inside_indices)
         @test length(positions) == length(inside_indices)
     end
+
+    @testset "Snapshot sampling errors when no spins can be generated" begin
+        geometry = mr.Spheres(radius=1., volume_density=0.)
+        simulation = mr.Simulation([], geometry=geometry, diffusivity=1.)
+        @test_throws ArgumentError mr.Snapshot(1, simulation, mr.BoundingBox(0.1))
+    end
 end
 
 end

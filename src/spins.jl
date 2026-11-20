@@ -33,6 +33,8 @@ import ..Geometries.User: LiminalGeometry
 import ..Geometries.User.Obstructions: ObstructionGroup, IndexedObstruction
 import ..Methods: get_time, norm_angle
 import ..Properties: GlobalProperties
+
+const MAX_EMPTY_SPIN_SAMPLING_ATTEMPTS = 100
 import ..Geometries: fix, fix_susceptibility
 
 """Immutable version of the Xoshiro random number generator state
@@ -459,8 +461,20 @@ function Snapshot(nspins::Integer, bounding_box=500, geometry=(); time::Real=0.,
     volume = prod(sz)
     density = nspins / volume * 1.2 # take a slightly higher density to ensure enough spins are sampled
     samples = Spin{0}[]
+    empty_sampling_attempts = 0
     while length(samples) < nspins
-        append!(samples, spin_sampling(geometry, bounding_box, density))
+        new_samples = spin_sampling(geometry, bounding_box, density)
+        if isempty(new_samples)
+            empty_sampling_attempts += 1
+            empty_sampling_attempts >= MAX_EMPTY_SPIN_SAMPLING_ATTEMPTS &&
+                throw(ArgumentError(
+                    "Unable to sample any spins after $MAX_EMPTY_SPIN_SAMPLING_ATTEMPTS consecutive attempts. " *
+                    "Check the volume and surface proton densities in the sampling region.",
+                ))
+        else
+            empty_sampling_attempts = 0
+            append!(samples, new_samples)
+        end
     end
     samples = Random.shuffle(samples)[1:nspins]
     nsequences = get(kwargs, :nsequences, 1)
