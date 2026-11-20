@@ -220,8 +220,10 @@
             inside = true
             empty_sequence = build_sequence([10., :readout])
             seq_part = first(mr.parts([empty_sequence], 0., mr.TimeStep(0.5, Inf)))
+            simulation = mr.Simulation(empty_sequence, diffusivity=3., geometry=geometry)
+            spin = only(mr.Simulations._constrain_snapshot(mr.Snapshot([spin]), simulation).spins)
             for _ in 1:100
-                mr.Evolve.draw_step!(spin, mr.Simulation(empty_sequence, diffusivity=3., geometry=geometry), seq_part, [3.])
+                mr.Evolve.draw_step!(spin, simulation, seq_part, [3.])
                 inside &= mr.isinside(geometry, spin) == 2
             end
             @test inside
