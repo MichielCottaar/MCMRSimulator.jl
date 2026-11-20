@@ -7,7 +7,8 @@ import MCMRSimulator as mr
 import MCMRSimulator.Geometries.Fix: fix
 import MCMRSimulator.Geometries.Internal: IsInside, isinside_fixed, relative_diffusivity, volume_density
 import MCMRSimulator.Geometries.Internal.Properties: get_value
-import MCMRSimulator.Geometries.Internal: inside_sampling
+import MCMRSimulator.Geometries.Internal: inside_sampling, volume_sampling
+import MCMRSimulator.Geometries.Internal.InternalBoundingBoxes: InternalBoundingBox
 
 @testset "Volume factors" begin
     origin = SVector(0., 0., 0.)
@@ -127,6 +128,41 @@ import MCMRSimulator.Geometries.Internal: inside_sampling
         @test n_overlap ≈ expected_overlap rtol=0.08
         @test n_exclusive ≈ expected_exclusive rtol=0.08
         @test length(positions) == n_overlap + n_exclusive
+    end
+
+    @testset "Volume sampling weights overlapping volume densities" begin
+        box = mr.BoundingBox(2.)
+        uniform_geometry = fix(mr.Spheres(radius=1.))
+        Random.seed!(919)
+        uniform_samples = volume_sampling(uniform_geometry, box, 20.)
+        Random.seed!(919)
+        original_samples = volume_sampling(
+            uniform_geometry.geometry, InternalBoundingBox(box), 20.,
+        )
+        @test uniform_samples == original_samples
+
+        geometry = fix(mr.Spheres(
+            radius=1.,
+            position=[[0., 0., 0.], [1., 0., 0.]],
+            volume_density=[3., 3.],
+        ))
+        sample_density = 20.
+        Random.seed!(817)
+        positions, inside_indices = volume_sampling(geometry, box, sample_density)
+
+        sphere_volume = 4π / 3
+        overlap_volume = 5π / 12
+        expected_overlap = sample_density * 9 * overlap_volume
+        expected_exclusive = sample_density * 3 * (2sphere_volume - 2overlap_volume)
+        expected_extracellular = sample_density * (64 - 2sphere_volume + overlap_volume)
+        n_extracellular = count(isempty, inside_indices)
+        n_overlap = count(indices -> length(indices) == 2, inside_indices)
+        n_exclusive = count(indices -> length(indices) == 1, inside_indices)
+
+        @test n_overlap ≈ expected_overlap rtol=0.12
+        @test n_exclusive ≈ expected_exclusive rtol=0.12
+        @test n_extracellular ≈ expected_extracellular rtol=0.12
+        @test length(positions) == n_extracellular + n_overlap + n_exclusive
     end
 end
 

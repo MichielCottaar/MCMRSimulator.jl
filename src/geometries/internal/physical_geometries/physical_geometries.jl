@@ -433,16 +433,86 @@ function volume_sampling(
     bounding_box::InternalBoundingBox{N},
     volume_density::Number,
     ; no_deproject=false,
+    density_at_inside=nothing,
+    initial_density_scale=1.,
 ) where {N}
-    volume_density >= 0 || throw(ArgumentError("volume density must be non-negative"))
+    isfinite(volume_density) && volume_density >= 0 ||
+        throw(ArgumentError("volume density must be finite and nonnegative"))
     lower_bound = InternalBoundingBoxes.lower(bounding_box)
     size = 2 .* InternalBoundingBoxes.half_size(bounding_box)
-    nsamples = rand(Poisson(volume_density * prod(size)))
-    positions = [SVector{N, Float64}(rand(N) .* size .+ lower_bound) for _ in 1:nsamples]
-    positions, [
-        _volume_inside_indices(geometry, position; no_deproject)
-        for position in positions
-    ]
+    box_volume = prod(size)
+    if isnothing(density_at_inside)
+        nsamples = rand(Poisson(volume_density * box_volume))
+        positions = [SVector{N, Float64}(rand(N) .* size .+ lower_bound) for _ in 1:nsamples]
+        return positions, [
+            _volume_inside_indices(geometry, position; no_deproject)
+            for position in positions
+        ]
+    end
+
+    sample_density_scale = Float64(initial_density_scale)
+    isfinite(sample_density_scale) && sample_density_scale >= 1 ||
+        throw(ArgumentError("initial density scale must be finite and at least one"))
+    sampled_density = Float64(volume_density) * sample_density_scale
+    isfinite(sampled_density) || throw(ArgumentError("volume-sampling proposal density must be finite"))
+    inside_type = inside_indices_eltype(typeof(geometry))
+    iszero(sampled_density) &&
+        return SVector{N, Float64}[], Vector{inside_type}[]
+
+    proposal_positions = SVector{N, Float64}[]
+    proposal_indices = Vector{inside_type}[]
+    proposal_densities = Float64[]
+    next_density = sampled_density
+
+    while true
+        nsamples = rand(Poisson(next_density * box_volume))
+        proposals = [
+            SVector{N, Float64}(rand(N) .* size .+ lower_bound)
+            for _ in 1:nsamples
+        ]
+        proposal_capacity = length(proposal_positions) + nsamples
+        sizehint!(proposal_positions, proposal_capacity)
+        sizehint!(proposal_indices, proposal_capacity)
+        sizehint!(proposal_densities, proposal_capacity)
+
+        required_density = sampled_density
+        for position in proposals
+            inside = _volume_inside_indices(geometry, position; no_deproject)
+            local_density = Float64(density_at_inside(inside))
+            isfinite(local_density) && local_density >= 0 || throw(ArgumentError(
+                "effective volume density must be finite and nonnegative",
+            ))
+            push!(proposal_positions, position)
+            push!(proposal_indices, inside)
+            push!(proposal_densities, local_density)
+            required_density = max(
+                required_density,
+                Float64(volume_density) * local_density,
+            )
+        end
+
+        required_density > sampled_density || break
+        previous_density = sampled_density
+        sampled_density = nextfloat(required_density)
+        next_density = sampled_density - previous_density
+    end
+
+    expected_acceptances = sum(
+        Float64(volume_density) * density / sampled_density
+        for density in proposal_densities;
+        init=0.,
+    )
+    output_capacity = ceil(Int, expected_acceptances)
+    positions = sizehint!(SVector{N, Float64}[], output_capacity)
+    indices = sizehint!(Vector{inside_type}[], output_capacity)
+    for (position, inside, local_density) in zip(
+        proposal_positions, proposal_indices, proposal_densities,
+    )
+        rand() < volume_density * local_density / sampled_density || continue
+        push!(positions, position)
+        push!(indices, inside)
+    end
+    positions, indices
 end
 
 function inside_sampling_per_obstruction(

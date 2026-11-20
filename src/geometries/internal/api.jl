@@ -81,12 +81,26 @@ inverse_mean_free_path(geometry::FixedGeometry, direction::SVector{3, Float64}) 
 function volume_sampling(
     fixed_geometry::FixedGeometry,
     bounding_box::InternalBoundingBox{3},
-    volume_density::Number,
+    sample_density::Number,
     ; no_deproject=false,
 )
+    density_properties = fixed_geometry.volume.volume_density
+    density_values = all_property_values(density_properties)
+    if is_liminal(fixed_geometry) || all(==(1.), density_values)
+        return volume_sampling(
+            fixed_geometry.geometry, bounding_box, sample_density;
+            no_deproject,
+        )
+    end
+
+    initial_density_scale = max(1., maximum(density_values; init=1.))
     volume_sampling(
-        fixed_geometry.geometry, bounding_box, volume_density;
+        fixed_geometry.geometry,
+        bounding_box,
+        sample_density;
         no_deproject,
+        density_at_inside=inside -> volume_density(fixed_geometry, IsInside(inside)),
+        initial_density_scale,
     )
 end
 
