@@ -1,4 +1,31 @@
 @testset "test_evolve.jl" begin
+    @testset "Local diffusivity scales free displacement" begin
+        nspins = 3000
+        duration = 0.2
+        global_diffusivity = 1.5
+        initial_positions = fill(SVector(0., 0., 0.), nspins)
+
+        function mean_squared_displacement(relative_diffusivity)
+            geometry = mr.Spheres(radius=10., relative_diffusivity=relative_diffusivity)
+            simulation = mr.Simulation(
+                [], geometry=geometry, diffusivity=global_diffusivity, timestep=duration,
+            )
+            initial = mr.Snapshot(initial_positions)
+            evolved = mr.evolve(initial, simulation, duration)
+            mean(
+                sum(abs2, final - start)
+                for (start, final) in zip(initial_positions, mr.position.(evolved))
+            )
+        end
+
+        Random.seed!(1245)
+        full_diffusion = mean_squared_displacement(1.)
+        Random.seed!(1245)
+        reduced_diffusion = mean_squared_displacement(0.25)
+        @test reduced_diffusion ≈ 0.25 * full_diffusion rtol=0.08
+        @test mean_squared_displacement(0.) == 0.
+    end
+
     @testset "Spin status is retained when copied" begin
         spin = mr.Spin(status=:stuck)
         @test mr.Spin().status == :valid
