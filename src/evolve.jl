@@ -684,10 +684,10 @@ function draw_step!(spin::Spin{N}, simulation::Simulation{N}, parts::MultSequenc
     found_solution = false
     @spin_rng spin begin
         if !stuck(spin)
+            inside = IsInside(spin.isinside, spin.property_indices)
+            local_diffusivity = simulation.diffusivity * relative_diffusivity(simulation.geometry, inside)
             if isnothing(test_new_pos)
                 rand_base_vec = randn(SVector{3, Float64})
-                inside = isnothing(spin.isinside) ? IsInside(()) : IsInside(spin.isinside, spin.property_indices)
-                local_diffusivity = simulation.diffusivity * relative_diffusivity(simulation.geometry, inside)
                 displacement = tortuosity_transform(simulation.geometry, inside) *
                     (rand_base_vec .* sqrt(2 * local_diffusivity * timestep))
                 new_pos = current_pos + displacement
@@ -696,7 +696,8 @@ function draw_step!(spin::Spin{N}, simulation::Simulation{N}, parts::MultSequenc
             end
             distance = norm(new_pos - current_pos)
             ratio_displaced = iszero(distance) ?
-                0.0 : distance / sqrt(2 * simulation.diffusivity * timestep)
+                0.0 : distance / sqrt(2 * local_diffusivity * timestep)
+            segment_diffusivity = local_diffusivity
             reflection = nothing
             phit = nothing
         end
@@ -713,7 +714,9 @@ function draw_step!(spin::Spin{N}, simulation::Simulation{N}, parts::MultSequenc
                 phit = previous_hit(spin.reflection)
                 reflection = spin.reflection
                 ratio_displaced = reflection.ratio_displaced
-                displacement = direction(reflection, (1 - fraction_timestep) * timestep, simulation.diffusivity)
+                inside = IsInside(spin.isinside, spin.property_indices)
+                segment_diffusivity = simulation.diffusivity * relative_diffusivity(simulation.geometry, inside)
+                displacement = direction(reflection, (1 - fraction_timestep) * timestep, segment_diffusivity)
                 new_pos = current_pos .+ displacement
 
                 spin.reflection = nothing
@@ -759,13 +762,17 @@ function draw_step!(spin::Spin{N}, simulation::Simulation{N}, parts::MultSequenc
             normed_rate = sqrt(timestep) * permeability(simulation.geometry, collision)
             permeability_prob = isinf(normed_rate) ? 1. : (1. - exp(-normed_rate) * besseli0(normed_rate))
             passes_through = isone(permeability_prob) || !(iszero(permeability_prob) || rand() > permeability_prob)
+            diffusivity_time_moved = isnothing(reflection) ? 0. : reflection.diffusivity_time_moved
+            diffusivity_time_moved += segment_diffusivity * (1 - fraction_timestep) * use_distance * timestep
             reflection = Reflection(collision, new_pos - current_pos, ratio_displaced,
-                isnothing(reflection) ? (1 - fraction_timestep) * use_distance * timestep : reflection.time_moved + (1 - fraction_timestep) * use_distance * timestep,
+                diffusivity_time_moved,
                 isnothing(reflection) ? norm(new_pos - current_pos) * use_distance : reflection.distance_moved + norm(new_pos - current_pos) * use_distance,
                 passes_through;
                 ignore_reflection,
             )
             passes_through && _update_isinside!(spin, reflection, simulation.geometry)
+            inside = IsInside(spin.isinside, spin.property_indices)
+            local_diffusivity = simulation.diffusivity * relative_diffusivity(simulation.geometry, inside)
             current_pos = spin.position = collision_pos
             if ~isnothing(test_new_pos)
                 push!(all_positions, current_pos)
@@ -776,7 +783,8 @@ function draw_step!(spin::Spin{N}, simulation::Simulation{N}, parts::MultSequenc
                 spin.reflection = reflection
                 is_stuck = true
             else
-                new_pos = current_pos .+ direction(reflection, (1 - next_fraction_timestep) * timestep, simulation.diffusivity)
+                segment_diffusivity = local_diffusivity
+                new_pos = current_pos .+ direction(reflection, (1 - next_fraction_timestep) * timestep, segment_diffusivity)
             end
 
             phit = previous_hit(reflection)

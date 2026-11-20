@@ -5,16 +5,25 @@ import StaticArrays: SVector
 import LinearAlgebra: ⋅, norm
 import ..Geometries.Internal: FixedGeometry, Intersection, bound_intersection_type, flip
 
-"""State carried by a spin while it is reflecting from or bound to a surface."""
+"""
+    Reflection
+
+State carried by a spin while it is reflecting from or bound to a surface.
+
+`diffusivity_time_moved` is the accumulated sum of diffusivity times free-motion
+duration, and `distance_moved` is the corresponding accumulated physical path
+length. Time spent bound to the surface contributes to neither value.
+"""
 struct Reflection{I<:Intersection}
     intersection::I
     inside::Bool
     direction::SVector{3, Float64}
     ratio_displaced::Float64
-    time_moved::Float64
+    diffusivity_time_moved::Float64
     distance_moved::Float64
 end
 
+"""Return the concrete union of reflection states supported by `geometry`."""
 function possible_reflection_types(geometry::FixedGeometry)
     intersection_types = bound_intersection_type(geometry)
     intersection_types === Union{} && return Nothing
@@ -23,11 +32,20 @@ function possible_reflection_types(geometry::FixedGeometry)
     Union{Nothing, (Reflection{I} for I in types)...}
 end
 
+"""
+    Reflection(collision, direction, ratio_displaced, diffusivity_time_moved,
+               distance_moved, permeable=false; ignore_reflection=false)
+
+Create the reflection state following a collision. `direction` is the incoming
+displacement vector; it is reflected about the collision normal unless the spin
+passes through or reflection is ignored. A permeable collision is flipped to
+represent the destination side.
+"""
 function Reflection(
     collision::Intersection,
     direction::SVector{3},
     ratio_displaced,
-    time_moved,
+    diffusivity_time_moved,
     distance_moved,
     permeable=false;
     ignore_reflection=false,
@@ -48,38 +66,56 @@ function Reflection(
         inside,
         normalized_direction,
         ratio_displaced,
-        time_moved,
+        diffusivity_time_moved,
         distance_moved,
     )
 end
 
-"""Temporary constructor for surface samplers that still return flat indices."""
+"""
+    Reflection(geometry_index, obstruction_index, inside, direction,
+               ratio_displaced, diffusivity_time_moved, distance_moved)
+
+Temporary compatibility constructor for surface samplers that provide flat
+geometry and obstruction indices instead of an `Intersection`.
+"""
 function Reflection(
     geometry_index::Integer,
     obstruction_index::Integer,
     inside::Bool,
     direction::SVector{3},
     ratio_displaced,
-    time_moved,
+    diffusivity_time_moved,
     distance_moved,
 )
     indices = (geometry_index, obstruction_index)
     collision = Intersection(0., indices, indices, zero(SVector{3, Float64}), inside, false)
-    Reflection(collision, inside, direction, ratio_displaced, time_moved, distance_moved)
+    Reflection(collision, inside, direction, ratio_displaced, diffusivity_time_moved, distance_moved)
 end
 
+"""Return whether `reflection` or the supplied collision represents a hit."""
 has_intersection(reflection::Reflection) = !isnothing(reflection.intersection)
 has_intersection(intersection::Intersection) = true
 has_intersection(::Nothing) = false
 
+"""Return the indices of the surface hit by `reflection`, or `()` if absent."""
 has_hit(reflection::Reflection) = isnothing(reflection.intersection) ? () : reflection.intersection.indices
 has_hit(::Nothing) = ()
+
+"""Return the intersection stored in `reflection`."""
 previous_hit(reflection::Reflection) = reflection.intersection
 previous_hit(::Nothing) = nothing
+
+"""
+    direction(reflection, new_time, diffusivity)
+
+Return the displacement along the stored reflection direction for `new_time`
+of free motion at `diffusivity`. The accumulated diffusivity-time and distance
+already travelled are accounted for when determining the remaining step length.
+"""
 function direction(reflection::Reflection, new_time, diffusivity)
     displacement_size =
         reflection.ratio_displaced *
-        sqrt(2 * diffusivity * (reflection.time_moved + new_time)) -
+        sqrt(2 * (reflection.diffusivity_time_moved + diffusivity * new_time)) -
         reflection.distance_moved
     @assert displacement_size > 0
     reflection.direction * displacement_size

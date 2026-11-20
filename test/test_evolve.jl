@@ -26,6 +26,20 @@
         @test mean_squared_displacement(0.) == 0.
     end
 
+    @testset "Reflection uses accumulated diffusivity-time" begin
+        internal = mr.Geometries.Internal
+        collision = internal.Intersection(
+            0., (), (), SVector(1., 0., 0.), true, false,
+        )
+        reflection = mr.Reflections.Reflection(
+            collision, SVector(1., 0., 0.), 2., 0.3, 0.1, true,
+        )
+        displacement = mr.Reflections.direction(reflection, 0.5, 0.4)
+        expected_distance = 2 * sqrt(2 * (0.3 + 0.4 * 0.5)) - 0.1
+        @test norm(displacement) ≈ expected_distance
+        @test reflection.diffusivity_time_moved == 0.3
+    end
+
     @testset "Spin status is retained when copied" begin
         spin = mr.Spin(status=:stuck)
         @test mr.Spin().status == :valid
