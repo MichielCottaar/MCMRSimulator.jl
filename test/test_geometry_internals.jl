@@ -2397,7 +2397,13 @@ end
             )
             mesh_fixed = GI.FixedGeometry(
                 mesh,
-                Properties.GeometryLeafProperties(0.),
+                (
+                    R1=Properties.GeometryLeafProperties(0.),
+                    R2=Properties.GeometryLeafProperties(0.),
+                    off_resonance=Properties.GeometryLeafProperties(0.),
+                    relative_diffusivity=Properties.GeometryLeafProperties(1.),
+                    volume_density=Properties.GeometryLeafProperties(1.),
+                ),
                 Properties.GeometryLeafProperties(0.),
                 nothing,
             )

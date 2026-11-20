@@ -2,10 +2,12 @@ module TestProperties
 
 using Test
 using StaticArrays: SVector
+import Random
 import MCMRSimulator as mr
 import MCMRSimulator.Geometries.Fix: fix
 import MCMRSimulator.Geometries.Internal: IsInside, isinside_fixed, relative_diffusivity, volume_density
 import MCMRSimulator.Geometries.Internal.Properties: get_value
+import MCMRSimulator.Geometries.Internal: inside_sampling
 
 @testset "Volume factors" begin
     origin = SVector(0., 0., 0.)
@@ -100,6 +102,31 @@ import MCMRSimulator.Geometries.Internal.Properties: get_value
         legacy = mr.read_geometry_json("{\"type\":\"Spheres\",\"radius\":1}")
         @test legacy.relative_diffusivity.value == 1.
         @test legacy.volume_density.value == 1.
+    end
+
+    @testset "Inside sampling weights overlapping volume densities" begin
+        geometry = fix(mr.Spheres(
+            radius=1.,
+            position=[[0., 0., 0.], [1., 0., 0.]],
+            volume_density=[3., 3.],
+        ))
+        sample_density = 80.
+        positions, inside_indices = inside_sampling(
+            geometry,
+            sample_density;
+            rng=Random.MersenneTwister(817),
+        )
+
+        sphere_volume = 4π / 3
+        overlap_volume = 5π / 12 # Two unit spheres with centres one unit apart.
+        expected_overlap = sample_density * 9 * overlap_volume
+        expected_exclusive = sample_density * 3 * (2sphere_volume - 2overlap_volume)
+        n_overlap = count(indices -> length(indices) == 2, inside_indices)
+        n_exclusive = count(indices -> length(indices) == 1, inside_indices)
+
+        @test n_overlap ≈ expected_overlap rtol=0.08
+        @test n_exclusive ≈ expected_exclusive rtol=0.08
+        @test length(positions) == n_overlap + n_exclusive
     end
 end
 

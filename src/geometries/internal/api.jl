@@ -102,8 +102,18 @@ volume_sampling(
     no_deproject,
 )
 
-inside_sampling(geometry::FixedGeometry, volume_density::Number; kwargs...) =
-    inside_sampling(geometry.geometry, volume_density; kwargs...)
+function inside_sampling(geometry::FixedGeometry, density::Number; kwargs...)
+    density_properties = geometry.volume.volume_density
+    density_at_inside = inside -> volume_density(geometry, IsInside(inside))
+    initial_density_scale = max(1., maximum(all_property_values(density_properties); init=1.))
+    inside_sampling(
+        geometry.geometry,
+        density;
+        density_at_inside,
+        initial_density_scale,
+        kwargs...,
+    )
+end
 
 # A fixed geometry represents one user geometry unless it is a tuple of groups.
 Base.length(geometry::FixedGeometry) =
