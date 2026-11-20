@@ -97,6 +97,21 @@ function sum_values(properties::GeometryProperties, indices)
     total
 end
 
+"""Multiply each distinct property-tree leaf once, assuming that the `indices` are ordered."""
+function prod_values(properties::GeometryProperties, indices)
+    total = one(eltype(properties))
+    previous = nothing
+    for index in indices
+        value, consumed = get_value(properties, index)
+        if consumed == previous
+            continue
+        end
+        previous = consumed
+        total *= value
+    end
+    total
+end
+
 function _all_property_values(properties::Tuple)
     all(property -> property isa GeometryLeafProperties, properties) && return (
         length(properties) == 1 ? properties[1].value : Tuple(property.value for property in properties)

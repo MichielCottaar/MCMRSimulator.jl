@@ -161,6 +161,8 @@ function Base.show(io::IO, fv::FieldValue)
 end
 
 property_fields = (
+    Field{Float64}(:relative_diffusivity, "Diffusivity relative to the global extracellular diffusivity (finite and nonnegative).", 1., per_volume=true, required=true),
+    Field{Float64}(:volume_density, "Volume proton density relative to extracellular free water (finite and nonnegative).", 1., per_volume=true, required=true),
     Field{Float64}(:R1, "Additional longitudinal relaxation rate (kHz).", 0., per_volume=true, per_surface=true, required=true),
     Field{Float64}(:R2, "Additional transverse relaxation rate (kHz).", 0., per_volume=true, per_surface=true, required=true),
     Field{Float64}(:off_resonance, "Additional off-resonance field offset (kHz).", 0., per_volume=true, per_surface=true, required=true),

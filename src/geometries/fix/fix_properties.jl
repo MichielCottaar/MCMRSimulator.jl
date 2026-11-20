@@ -5,15 +5,27 @@ import ...User.Obstructions.ObstructionGroups: geometry_id
 import ...User.SplitMesh: components
 import ...Internal.Properties: GeometryLeafProperties, GeometryVectorProperties, GeometryTupleProperties, geometry_id_properties
 
-const _volume_fields = (:R1, :R2, :off_resonance)
+const _volume_factor_fields = (:relative_diffusivity, :volume_density)
+const _volume_fields = (:R1, :R2, :off_resonance, _volume_factor_fields...)
+_volume_default(field::Symbol) = field in _volume_factor_fields ? 1. : 0.
 const _surface_fields = (:R1, :R2, :off_resonance, :permeability, :dwell_time, :surface_relaxation, :density)
 const _surface_fields_with_geometry_id = (_surface_fields..., :geometry_id)
 
 _source_geometry_ids(group) = [geometry_id(group[index]) for index in 1:length(group)]
 
+"""Validate the domain of the dimensionless volume factors during fixing."""
+function validate_volume_factor(name::Symbol, value)
+    name in _volume_factor_fields || return value
+    values = value isa AbstractVector ? value : (value,)
+    all(v -> v isa Real && isfinite(v) && v >= 0, values) ||
+        throw(ArgumentError("$name must contain finite, nonnegative values"))
+    value
+end
+
 function _property_values(group, field_name::Symbol, category::Symbol, default::Float64)
     user_field_name = field_name === :surface_relaxation ? :relaxation : field_name
     field_value = getproperty(group, Symbol(user_field_name, "_", category))
+    validate_volume_factor(field_name, field_value.value)
 
     if isglobal(field_value)
         value = isnothing(field_value.value) ? default : field_value.value
@@ -47,14 +59,14 @@ end
 
 function _volume_properties(group, category::Symbol)
     values = map(_volume_fields) do field_name
-        _property_node(group, field_name, category, 0.)
+        _property_node(group, field_name, category, _volume_default(field_name))
     end
     NamedTuple{_volume_fields}(Tuple(values))
 end
 
 function _volume_properties(group, category::Symbol, indices)
     values = map(_volume_fields) do field_name
-        _property_node(group, field_name, category, 0., indices)
+        _property_node(group, field_name, category, _volume_default(field_name), indices)
     end
     NamedTuple{_volume_fields}(Tuple(values))
 end
@@ -93,6 +105,8 @@ function _zero_volume()
         R1 = GeometryLeafProperties(0.0),
         R2 = GeometryLeafProperties(0.0),
         off_resonance = GeometryLeafProperties(0.0),
+        relative_diffusivity = GeometryLeafProperties(1.0),
+        volume_density = GeometryLeafProperties(1.0),
     )
 end
 
@@ -235,6 +249,18 @@ function fix_properties(
     )
 end
 
+function _inner_volume_factor(inner, outer, field::Symbol)
+    if iszero(outer)
+        iszero(inner) || throw(ArgumentError(
+            "$field cannot be positive in an annulus inner volume when its outer volume value is zero",
+        ))
+        return 1.0
+    end
+    correction = inner / outer
+    isfinite(correction) || throw(ArgumentError("$field annulus inner/outer correction must be finite"))
+    correction
+end
+
 function fix_properties(
     group::Annuli;
     geometry_ids=_source_geometry_ids(group),
@@ -244,16 +270,17 @@ function fix_properties(
     density=0.,
 )
     inner_volume_values = NamedTuple{_volume_fields}(
-        Tuple(_property_values(group, field, :inner_volume, 0.) for field in _volume_fields),
+        Tuple(_property_values(group, field, :inner_volume, _volume_default(field)) for field in _volume_fields),
     )
     outer_volume_values = NamedTuple{_volume_fields}(
-        Tuple(_property_values(group, field, :outer_volume, 0.) for field in _volume_fields),
+        Tuple(_property_values(group, field, :outer_volume, _volume_default(field)) for field in _volume_fields),
     )
     inner_volume = NamedTuple{_volume_fields}(
         Tuple(
             _property_node(
-                getproperty(inner_volume_values, field) .-
-                getproperty(outer_volume_values, field),
+                field in _volume_factor_fields ?
+                    _inner_volume_factor.(getproperty(inner_volume_values, field), getproperty(outer_volume_values, field), field) :
+                    getproperty(inner_volume_values, field) .- getproperty(outer_volume_values, field),
             )
             for field in _volume_fields
         ),

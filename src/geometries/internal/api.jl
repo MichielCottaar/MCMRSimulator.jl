@@ -11,7 +11,7 @@ import .PhysicalGeometries.Transparents: IgnoreOverlapping
 import .InsideViews: InsideView
 import .PhysicalGeometries: get_intersection_params_requires_inside
 import .PhysicalGeometries.Transparents: SizeScaleOverride
-import .Properties: all_property_values, get_value, sum_values
+import .Properties: all_property_values, get_value, sum_values, prod_values
 import .Susceptibility: susceptibility_off_resonance, off_resonance_gradient
 import .RayGridIntersection: ray_grid_intersections
 
@@ -25,7 +25,7 @@ export FixedGeometry, Intersection, flip, IsInside, collision_normal,
     tortuosity_tensor,
     volume, surface,
     permeability, surface_relaxation, surface_density, dwell_time,
-    R1, R2, off_resonance,
+    R1, R2, off_resonance, relative_diffusivity, volume_density,
     susceptibility_off_resonance, off_resonance_gradient
 
 """
@@ -474,6 +474,21 @@ end
 function dwell_time(geometry::FixedGeometry, intersection::Intersection)
     intersection.hit_gap && return 0.
     first(get_value(geometry.surface.dwell_time, intersection.property_indices))
+end
+
+for symbol in (:relative_diffusivity, :volume_density)
+    @eval begin
+        """Return the product of the active volume factors, counting each shared leaf once."""
+        function $symbol(geometry::FixedGeometry, inside::IsInside)
+            property_indices = isnothing(inside.property_indices) ?
+                sorted_property_indices(geometry, inside.inside_of) : inside.property_indices
+            prod_values(geometry.volume.$symbol, property_indices)
+        end
+
+        function $symbol(geometry::FixedGeometry, position::SVector{3, Float64})
+            $symbol(geometry, isinside_fixed(geometry, position))
+        end
+    end
 end
 
 # Generate the shared volume-plus-surface lookup for MRI properties.

@@ -23,6 +23,7 @@ all_tests = [
     "permeability",
     "radio_frequency",
     "hierarchical_mri",
+    "properties",
     "various",
     "subsets",
     "geometry_internals",
