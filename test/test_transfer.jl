@@ -1,4 +1,36 @@
 @testset "test_transfer.jl" begin
+@testset "Magnetisation transfer uses local free-pool properties" begin
+    surface_density = 0.7
+    dwell_time = 0.4
+    global_diffusivity = 1.2
+    relative_diffusivity = 0.25
+    local_diffusivity = global_diffusivity * relative_diffusivity
+    local_volume_density = 2.5
+    timestep = 0.07
+    expected = 1 - exp(
+        -sqrt(π * timestep / local_diffusivity) *
+        surface_density / (2 * dwell_time * local_volume_density),
+    )
+    @test mr.Properties.stick_probability(
+        surface_density,
+        dwell_time,
+        local_diffusivity,
+        timestep,
+        local_volume_density,
+    ) ≈ expected
+
+    legacy_expected = 1 - exp(-sqrt(π * timestep / global_diffusivity) * surface_density / (2 * dwell_time))
+    @test mr.Properties.stick_probability(
+        surface_density, dwell_time, global_diffusivity, timestep,
+    ) ≈ legacy_expected
+
+    @test mr.Properties.stick_probability(0., 1., 0., timestep, 0.) == 0.
+    @test mr.Properties.stick_probability(1., Inf, 0., timestep, 0.) == 0.
+    @test_throws ArgumentError mr.Properties.stick_probability(1., 1., 0., timestep, 1.)
+    @test_throws ArgumentError mr.Properties.stick_probability(1., 1., 1., timestep, 0.)
+    @test_throws ErrorException mr.Properties.stick_probability(1., 0., 1., timestep, 1.)
+end
+
 @testset "Generate stuck particles" begin
     nspins = Int(1e5)
     @testset "Particles on repeating wall" begin

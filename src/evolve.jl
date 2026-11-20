@@ -18,7 +18,7 @@ import ..Relax: relax!
 import ..Properties: GlobalProperties, stick_probability
 import ..Subsets: Subset, get_subset
 import ..Reflections: Reflection, possible_reflection_types, previous_hit, direction
-import ..Geometries.Internal: Intersection, detect_intersection, surface_relaxation, permeability, surface_density, dwell_time, FixedGeometry, to_inside_index, is_liminal, tortuosity_transform, IsInside, relative_diffusivity
+import ..Geometries.Internal: Intersection, detect_intersection, surface_relaxation, permeability, surface_density, dwell_time, FixedGeometry, to_inside_index, is_liminal, tortuosity_transform, IsInside, relative_diffusivity, volume_density
 import ..Geometries.Internal: update_property_indices!
 
 function _update_isinside!(spin::Spin, reflection::Reflection, geometry::FixedGeometry)
@@ -779,7 +779,13 @@ function draw_step!(spin::Spin{N}, simulation::Simulation{N}, parts::MultSequenc
             end
 
             sd = surface_density(simulation.geometry, collision)
-            if !iszero(sd) && rand() < stick_probability(sd, dwell_time(simulation.geometry, collision), simulation.diffusivity, timestep)
+            if !iszero(sd) && rand() < stick_probability(
+                sd,
+                dwell_time(simulation.geometry, collision),
+                local_diffusivity,
+                timestep,
+                volume_density(simulation.geometry, inside),
+            )
                 spin.reflection = reflection
                 is_stuck = true
             else
