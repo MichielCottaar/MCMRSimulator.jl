@@ -86,7 +86,7 @@ function volume_sampling(
 )
     density_properties = fixed_geometry.volume.volume_density
     density_values = all_property_values(density_properties)
-    if is_liminal(fixed_geometry) || all(==(1.), density_values)
+    if all(==(1.), density_values)
         return volume_sampling(
             fixed_geometry.geometry, bounding_box, sample_density;
             no_deproject,

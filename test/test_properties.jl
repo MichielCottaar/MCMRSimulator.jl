@@ -164,6 +164,29 @@ import MCMRSimulator.Geometries.Internal.InternalBoundingBoxes: InternalBounding
         @test n_extracellular ≈ expected_extracellular rtol=0.12
         @test length(positions) == n_extracellular + n_overlap + n_exclusive
     end
+
+    @testset "Liminal volume sampling weights cell volume density" begin
+        extracellular_fraction = 0.25
+        global_density = 0.2
+        box = mr.BoundingBox(5.)
+        cell_radius = 1.
+        geometry = fix(mr.LiminalGeometry(
+            geometries=[(1., mr.Spheres(radius=cell_radius, volume_density=3.))],
+            extracellular_fraction=extracellular_fraction,
+        ))
+
+        @test geometry.geometry.weighted_cell_volume[] ≈ 4π * cell_radius^3 / 3 rtol=0.01
+
+        Random.seed!(12345)
+        positions, inside_indices = volume_sampling(geometry, box, global_density)
+        box_volume = 1000.
+        expected_extracellular = global_density * extracellular_fraction * box_volume
+        expected_intracellular = global_density * (1 - extracellular_fraction) * 3 * box_volume
+        @test count(isempty, inside_indices) ≈ expected_extracellular rtol=0.25
+        @test count(!isempty, inside_indices) ≈ expected_intracellular rtol=0.12
+        @test all(isempty(index) || first(index)[1][1] == 1 for index in inside_indices)
+        @test length(positions) == length(inside_indices)
+    end
 end
 
 end

@@ -678,6 +678,8 @@ function volume_sampling(
     bounding_box::InternalBoundingBox{3},
     volume_density::Number,
     ; no_deproject=false,
+    density_at_inside=nothing,
+    initial_density_scale=1.,
 )
     volume_density >= 0 || throw(ArgumentError("volume density must be non-negative"))
     intracellular_density = volume_density * (1 - geometry.extracellular_fraction)
@@ -687,11 +689,25 @@ function volume_sampling(
     indices = Vector{Vector{inside_indices_eltype(typeof(geometry))}}()
 
     for (cell_index, child) in enumerate(geometry.geometries)
-        child_positions, child_indices = inside_sampling(
-            child,
-            intracellular_density * geometry.number_fractions[cell_index] * density_scale,
-            ; no_deproject=true,
-        )
+        child_density = intracellular_density * geometry.number_fractions[cell_index] * density_scale
+        child_positions, child_indices = if isnothing(density_at_inside)
+            inside_sampling(child, child_density; no_deproject=true)
+        else
+            child_density_at_inside = function (child_inside)
+                liminal_inside = [
+                    tuple((cell_index, zero(SVector{3, Float64})), index...)
+                    for index in child_inside
+                ]
+                density_at_inside(liminal_inside)
+            end
+            inside_sampling(
+                child,
+                child_density;
+                no_deproject=true,
+                density_at_inside=child_density_at_inside,
+                initial_density_scale,
+            )
+        end
         for (position, child_index) in zip(child_positions, child_indices)
             offset = _wrapped_offset(position, bounding_box)
             push!(positions, position + offset)
