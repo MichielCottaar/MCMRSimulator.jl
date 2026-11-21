@@ -15,7 +15,7 @@ Methods:
 module Properties
 
 import StaticArrays: SVector
-import ..Geometries.Internal: FixedGeometry, R1, R2, off_resonance
+import ..Geometries.Internal: FixedGeometry, R1, R2, off_resonance, stick_rate_coefficient
 
 """
     GlobalProperties(; R1=0, R2=0, off_resonance=0)
@@ -86,25 +86,14 @@ function stick_probability(
     timestep::Number,
     volume_density::Number=1.,
 )
-    if iszero(surface_density)
-        return 0.
-    elseif isinf(dwell_time)
-        return 0.
-    elseif iszero(diffusivity) || iszero(volume_density)
-        throw(ArgumentError(
-            "Cannot balance magnetisation transfer with positive surface density, finite dwell time, " *
-            "and zero free-pool diffusivity or volume density.",
-        ))
-    elseif iszero(dwell_time)
-        error("Cannot have a dwell time of zero for any surface containing bound spins.")
-    else
-        exponent = sqrt(π * timestep / diffusivity) * surface_density / (2 * dwell_time * volume_density)
-        probability = -expm1(-exponent)
-        probability > 1 && throw(ArgumentError(
-            "Magnetisation-transfer sticking probability exceeds 1; " *
-            "the timestep is too large to model magnetisation transfer accurately.",
-        ))
-        return probability
-    end
+    coefficient = stick_rate_coefficient(
+        surface_density, dwell_time, diffusivity, volume_density,
+    )
+    probability = -expm1(-coefficient * sqrt(timestep))
+    probability > 1 && throw(ArgumentError(
+        "Magnetisation-transfer sticking probability exceeds 1; " *
+        "the timestep is too large to model magnetisation transfer accurately.",
+    ))
+    probability
 end
 end

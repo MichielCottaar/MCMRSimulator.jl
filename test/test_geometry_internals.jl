@@ -1602,8 +1602,29 @@ end
     @test GI.max_permeability_non_inf(fixed) == 3.0
     @test GI.max_surface_relaxation(fixed) == 5.0
     @test GI.min_dwell_time(fixed) == 4.0
-    @test GI.max_timestep_sticking(fixed, 1.0, 0.1) ==
+    @test GI.max_timestep_sticking(fixed, 1.0, 0.1) ≈
         0.1 * log(exp(-sqrt(π) * 2.0 / 4.0 / 2))^(-2)
+
+    local_pool = mr.fix(
+        mr.Spheres(radius=1., volume_density=0.5, relative_diffusivity=0.25);
+        density=2., dwell_time=4.,
+    )
+    external_coefficient = 2 * sqrt(π) / (2 * 4 * sqrt(2.))
+    local_coefficient = external_coefficient / (0.5 * sqrt(0.25))
+    @test GI.max_timestep_sticking(local_pool, 2.0, 0.1) ≈
+        0.1 / local_coefficient^2
+
+    zero_density_pool = mr.fix(
+        mr.Spheres(radius=1., volume_density=0.);
+        density=1., dwell_time=2.,
+    )
+    @test_throws ArgumentError GI.max_timestep_sticking(zero_density_pool, 1.0, 0.1)
+    zero_diffusivity_pool = mr.fix(
+        mr.Spheres(radius=1., relative_diffusivity=0.);
+        density=1., dwell_time=2.,
+    )
+    @test_throws ArgumentError GI.max_timestep_sticking(zero_diffusivity_pool, 1.0, 0.1)
+
     empty_fixed = mr.fix([])
     @test GI.max_permeability_non_inf(empty_fixed) == 0.0
     @test GI.max_surface_relaxation(empty_fixed) == 0.0

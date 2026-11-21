@@ -410,28 +410,57 @@ end
 """Return the smallest relevant obstruction size in `geometry`."""
 size_scale(geometry::FixedGeometry) = size_scale(geometry.geometry)
 
-function _stick_probability(surface_density, dwell_time, diffusivity, timestep)
+"""
+    stick_rate_coefficient(surface_density, dwell_time, diffusivity, volume_density)
+
+Return the coefficient `C` in the finite-step sticking probability
+`1 - exp(-C * sqrt(timestep))`, using the local free-pool diffusivity and
+volume density.
+"""
+function stick_rate_coefficient(surface_density, dwell_time, diffusivity, volume_density)
     if iszero(surface_density)
+        return 0.
+    elseif isinf(dwell_time)
         return 0.
     elseif iszero(dwell_time)
         error("Cannot have a dwell time of zero for any surface containing bound spins.")
-    else
-        return 1 - exp(-sqrt(π * timestep / diffusivity) * surface_density / dwell_time / 2)
     end
+
+    if iszero(diffusivity) || iszero(volume_density)
+        throw(ArgumentError(
+            "Cannot balance magnetisation transfer with positive surface density, finite dwell time, " *
+            "and zero free-pool diffusivity or volume density.",
+        ))
+    end
+
+    surface_density * sqrt(π) /
+        (2 * dwell_time * volume_density * sqrt(diffusivity))
 end
 
-"""Return the largest timestep permitted by surface-sticking constraints."""
+"""Return the largest timestep permitted by local-pool surface-sticking constraints."""
 function max_timestep_sticking(geometry::FixedGeometry, diffusivity::Number, scaling)
-    log_probabilities = [
-        log(1 - _stick_probability(density, dwell, diffusivity, 1))
-        for (density, dwell) in all_property_values(
+    max_coefficient = 0.
+    for (density, dwell, volume_density, relative_diffusivity) in all_property_values(
             geometry.surface.density,
             geometry.surface.dwell_time,
+            geometry.volume.volume_density,
+            geometry.volume.relative_diffusivity,
         )
-        if !iszero(density)
-    ]
-    isempty(log_probabilities) && return Inf
-    scaling * maximum(log_probabilities)^(-2)
+        # Check the extracellular pool (unit relative density and diffusivity)
+        # and the volume pool associated with this surface element.
+        max_coefficient = max(
+            max_coefficient,
+            stick_rate_coefficient(density, dwell, diffusivity, 1.),
+            stick_rate_coefficient(
+                density,
+                dwell,
+                diffusivity * relative_diffusivity,
+                volume_density,
+            ),
+        )
+    end
+    iszero(max_coefficient) && return Inf
+    scaling / max_coefficient^2
 end
 
 """Return the largest finite permeability in `geometry`, or zero if absent."""
