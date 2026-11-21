@@ -41,8 +41,9 @@ function TimeStep(;
         return TimeStep(Inf, Inf)
     end
     use_size_scale = isnothing(size_scale) ? Internal.size_scale(geometry) : size_scale
+    maximum_diffusivity = diffusivity * Internal.maximum_relative_diffusivity(geometry)
     options = (
-            tortuosity * use_size_scale^2 / diffusivity,
+            tortuosity * use_size_scale^2 / maximum_diffusivity,
             Internal.max_timestep_sticking(geometry, diffusivity, transfer),
             max_timestep_permeability(geometry, permeability),
             max_timestep_surface_relaxation(geometry, surface_relaxation),
@@ -78,7 +79,7 @@ function TimeStep(;
         push!(lines, "The actual timestep will be reduced based on the MR sequence(s).")
         @info join(lines, '\n')
     end
-    return TimeStep(minimum(options), gradient / diffusivity)
+    return TimeStep(minimum(options), gradient / maximum_diffusivity)
 end
 
 (ts::TimeStep)(gradient_strength) = min(

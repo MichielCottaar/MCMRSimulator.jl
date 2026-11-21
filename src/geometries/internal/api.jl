@@ -28,6 +28,7 @@ export FixedGeometry, Intersection, flip, IsInside, collision_normal,
     permeability, permeability_probability, max_directional_permeability_probability,
     surface_relaxation, surface_density, dwell_time,
     R1, R2, off_resonance, relative_diffusivity, volume_density,
+    maximum_relative_diffusivity,
     additional_relative_diffusivity_factor, additional_volume_density_factor,
     susceptibility_off_resonance, off_resonance_gradient
 
@@ -662,6 +663,11 @@ for symbol in (:relative_diffusivity, :volume_density)
         end
     end
 end
+
+"""Return the largest relative-diffusivity leaf, or one if all are below one."""
+maximum_relative_diffusivity(geometry::FixedGeometry) = max(
+    1., maximum(all_property_values(geometry.volume.relative_diffusivity); init=1.),
+)
 
 # Generate the shared volume-plus-surface lookup for MRI properties.
 for symbol in (:R1, :R2, :off_resonance)

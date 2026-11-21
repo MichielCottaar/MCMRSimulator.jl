@@ -5,7 +5,8 @@ using StaticArrays: SVector
 import Random
 import MCMRSimulator as mr
 import MCMRSimulator.Geometries.Fix: fix
-import MCMRSimulator.Geometries.Internal: IsInside, isinside_fixed, relative_diffusivity, volume_density
+import MCMRSimulator.Geometries.Internal:
+    IsInside, isinside_fixed, maximum_relative_diffusivity, relative_diffusivity, volume_density
 import MCMRSimulator.Geometries.Internal.Properties:
     GeometryLeafProperties, GeometryVectorProperties, additional_product_factor, get_value
 import MCMRSimulator.Geometries.Internal: inside_sampling, volume_sampling
@@ -235,6 +236,26 @@ import MCMRSimulator.Geometries.Internal.InternalBoundingBoxes: InternalBounding
         @test mr.Geometries.Internal.additional_volume_density_factor(
             shared_geometry, shared_hit, [shared_other],
         ) == 1.
+    end
+
+    @testset "Maximum relative diffusivity timestep scaling" begin
+        slow = fix(mr.Spheres(radius=1., relative_diffusivity=0.25))
+        @test maximum_relative_diffusivity(slow) == 1.
+
+        fast = fix(mr.Spheres(radius=[1., 2.], relative_diffusivity=[0.5, 3.]))
+        @test maximum_relative_diffusivity(fast) == 3.
+
+        simulation = mr.Simulation(
+            [],
+            geometry=mr.Spheres(radius=1., relative_diffusivity=4.),
+            diffusivity=2.,
+            timestep=(
+                size_scale=3., tortuosity=1., gradient=8., permeability=1.,
+                surface_relaxation=Inf, transfer=Inf, dwell_time=Inf,
+            ),
+        )
+        @test simulation.timestep.max_timestep ≈ 9 / 8
+        @test simulation.timestep.scaled_gradient_precision == 1.
     end
 end
 
