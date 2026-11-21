@@ -72,6 +72,46 @@
         @test internal.permeability_probability(impermeable, enter, outside, timestep) == 0.
     end
 
+    @testset "Permeability timestep target is the maximum pass probability" begin
+        internal = mr.Geometries.Internal
+        target_probability = 0.5
+        geometry = mr.fix(mr.Spheres(
+            radius=1.,
+            relative_diffusivity=4.,
+            volume_density=9.,
+            permeability=0.1,
+        ))
+        timestep = mr.TimeSteps.max_timestep_permeability(geometry, target_probability)
+        outside_position = SVector(2., 0., 0.)
+        inside_position = SVector(0., 0., 0.)
+        collision = internal.detect_intersection(geometry, outside_position, inside_position)
+        outside = internal.isinside_fixed(geometry, outside_position)
+        @test internal.permeability_probability(geometry, collision, outside, timestep) ≈
+            target_probability rtol=1e-10
+
+        multiple_surfaces = mr.fix(mr.Spheres(
+            radius=[1., 1.],
+            position=[[0., 0., 0.], [3., 0., 0.]],
+            relative_diffusivity=[1., 4.],
+            volume_density=[1., 2.],
+            permeability=[0.1, 0.3],
+        ))
+        multiple_timestep = mr.TimeSteps.max_timestep_permeability(
+            multiple_surfaces, target_probability,
+        )
+        @test internal.max_directional_permeability_probability(
+            multiple_surfaces, multiple_timestep,
+        ).probability ≈ target_probability rtol=1e-10
+
+        @test_throws ArgumentError mr.TimeSteps.max_timestep_permeability(geometry, 1.01)
+        @test_throws ArgumentError mr.Simulation(
+            [], geometry=geometry, timestep=(permeability=1.01,),
+        )
+
+        zero_permeability = mr.fix(mr.Spheres(radius=1., permeability=0.))
+        @test isinf(mr.TimeSteps.max_timestep_permeability(zero_permeability, target_probability))
+    end
+
     for set_global in (false, true)
         @testset "Test single sphere for set_global=$set_global" begin
             Random.seed!(1234)

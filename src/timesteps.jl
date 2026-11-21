@@ -4,6 +4,8 @@ Defines the main interface to set the [`TimeStep`](@ref) of the simulator.
 module TimeSteps
 import ..Constants: gyromagnetic_ratio
 import ..Geometries: Internal
+import Bessels: besseli0x
+import Roots: find_zero, Bisection
 
 """
     Simulation(timestep=(tortuosity=3e-2, gradient=1e-4, permeability=0.5, surface_relaxation=0.01, transfer_rate=0.01, dwell_time=0.1))
@@ -14,7 +16,7 @@ It can be set by supplying a named tuple to the `timestep` keyword when creating
 
 At any time the timestep is guaranteed to be shorter than:
 1. `tortuosity` * `size_scale(geometry)`^2 / D, where `size_scale` is the average size of the obstructions and `D` is the `diffusivity`.
-2. timestep greater than `permeability` times 1 / (maximum permeability parameter)^2
+2. timestep that would allow the probability of passing through the surface to be greater than `permeability`. This probability should be significantly lower than 1 to ensure that all surfaces that are not fully permeable reduce the spin displacement.
 3. timestep that would allow surface relaxation rate at single collision to be greater than `surface_relaxation`.
 4. timestep that would allow magnetisation transfer rate at single collision to be greater than `transfer_rate`.
 5. the minimum dwell time of the bound pool times `dwell_time`.
@@ -32,6 +34,9 @@ function TimeStep(;
     permeability=0.5, surface_relaxation=0.01,
     transfer=0.01, dwell_time=0.1
     )
+    isfinite(permeability) && 0 <= permeability <= 1 || throw(ArgumentError(
+        "timestep permeability target must be finite and between 0 and 1",
+    ))
     if iszero(diffusivity)
         return TimeStep(Inf, Inf)
     end
@@ -82,11 +87,53 @@ end
 )
 
 """
-    max_timestep_permeability(geometry, scaling)
+    max_timestep_permeability(geometry, target_probability)
 
-Compute the maximum timestep necessary to keep the probability of a spin passing through sufficiently low.
+Compute the maximum timestep necessary to keep the maximum directional
+probability of passing through at or below `target_probability`.
 """
-max_timestep_permeability(geometry, scaling) = scaling * Internal.max_permeability_non_inf(geometry)^(-2)
+function max_timestep_permeability(geometry, target_probability)
+    isfinite(target_probability) && 0 <= target_probability <= 1 || throw(ArgumentError(
+        "timestep permeability target must be finite and between 0 and 1",
+    ))
+
+    candidate = Internal.max_directional_permeability_probability(geometry, 1.)
+    iszero(candidate.permeability) && return Inf
+
+    function timestep_for_candidate(candidate)
+        target_base_probability = target_probability / candidate.factor
+        target_base_probability >= 1 && return Inf
+        iszero(target_base_probability) && return 0.
+
+        target_reflection_probability = 1 - target_base_probability
+        f(x) = besseli0x(x) - target_reflection_probability
+        upper = 1.
+        while f(upper) > 0
+            upper *= 2
+            isfinite(upper) || return Inf
+        end
+        x = find_zero(f, (0., upper), Bisection())
+        (x / candidate.permeability)^2
+    end
+
+    timestep = timestep_for_candidate(candidate)
+    isinf(timestep) && return Inf
+
+    # The surface with the largest pass probability at a unit timestep is a
+    # good initial candidate. Check all property leaves at its exact bound and
+    # refine if another surface becomes more restrictive there.
+    while true
+        maximum_at_timestep = Internal.max_directional_permeability_probability(
+            geometry, timestep,
+        )
+        maximum_at_timestep.probability <= target_probability +
+            8eps(Float64) * max(target_probability, 1.) && return timestep
+
+        reduced_timestep = timestep_for_candidate(maximum_at_timestep)
+        reduced_timestep < timestep || return prevfloat(timestep)
+        timestep = reduced_timestep
+    end
+end
 
 """
     max_timestep_surface_relaxation(geometry, scaling)

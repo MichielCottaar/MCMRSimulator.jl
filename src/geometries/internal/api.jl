@@ -2,7 +2,7 @@
 
 import StaticArrays: SVector, SMatrix
 import LinearAlgebra: I, norm, ⋅
-import Bessels: besseli0
+import Bessels: besseli0x
 import ..BoundingBoxes: BoundingBox
 import .InternalBoundingBoxes: InternalBoundingBox
 import .InternalBoundingBoxes
@@ -25,7 +25,8 @@ export FixedGeometry, Intersection, flip, IsInside, collision_normal,
     is_liminal,
     tortuosity_tensor,
     volume, surface,
-    permeability, permeability_probability, surface_relaxation, surface_density, dwell_time,
+    permeability, permeability_probability, max_directional_permeability_probability,
+    surface_relaxation, surface_density, dwell_time,
     R1, R2, off_resonance, relative_diffusivity, volume_density,
     additional_relative_diffusivity_factor, additional_volume_density_factor,
     susceptibility_off_resonance, off_resonance_gradient
@@ -493,7 +494,7 @@ function permeability_probability(
 )
     normed_rate = sqrt(timestep) * permeability(geometry, intersection)
     base_probability = isinf(normed_rate) ? 1. :
-        1. - exp(-normed_rate) * besseli0(normed_rate)
+        1. - besseli0x(normed_rate)
     iszero(base_probability) && return 0.
 
     hit_volume = to_inside_index(geometry.geometry, intersection.indices)
@@ -533,6 +534,56 @@ function permeability_probability(
     probability
 end
 
+"""Return the largest directional pass probability and its surface parameters."""
+function max_directional_permeability_probability(geometry::FixedGeometry, timestep::Number)
+    maximum_probability = 0.
+    maximum_permeability = 0.
+    maximum_factor = 1.
+
+    for (surface_permeability, density_factor, diffusivity_factor) in all_property_values(
+        geometry.surface.permeability,
+        geometry.volume.volume_density,
+        geometry.volume.relative_diffusivity,
+    )
+        iszero(surface_permeability) && continue
+        (surface_permeability >= 0 && !isnan(surface_permeability)) ||
+            throw(ArgumentError("permeability values must be nonnegative"))
+
+        activity_ratio = density_factor * sqrt(diffusivity_factor)
+        if iszero(activity_ratio) || !isfinite(activity_ratio)
+            isinf(surface_permeability) && isapprox(activity_ratio, 1.; rtol=1e-12, atol=1e-12) && continue
+            throw(ArgumentError(
+                "A permeable surface cannot connect a zero-density or zero-diffusivity pool; " *
+                "make the complete boundary impermeable.",
+            ))
+        end
+
+        if isinf(surface_permeability)
+            isapprox(activity_ratio, 1.; rtol=1e-12, atol=1e-12) || throw(ArgumentError(
+                "A perfectly permeable surface requires equal volume_density * " *
+                "sqrt(relative_diffusivity) on both sides.",
+            ))
+            continue
+        end
+
+        factor = sqrt(max(activity_ratio, inv(activity_ratio)))
+        normed_rate = sqrt(timestep) * surface_permeability
+        base_probability = 1. - besseli0x(normed_rate)
+        probability = base_probability * factor
+        if probability > maximum_probability
+            maximum_probability = probability
+            maximum_permeability = surface_permeability
+            maximum_factor = factor
+        end
+    end
+
+    (
+        probability=maximum_probability,
+        permeability=maximum_permeability,
+        factor=maximum_factor,
+    )
+end
+
 """Return the surface-relaxation value associated with a collision state."""
 function surface_relaxation(geometry::FixedGeometry, intersection::Intersection)
     intersection.hit_gap && return 0.
@@ -556,6 +607,8 @@ for symbol in (:relative_diffusivity, :volume_density)
     @eval begin
         """Return the product of the active volume factors, counting each shared leaf once."""
         function $symbol(geometry::FixedGeometry, inside::IsInside)
+            # Geometries without enclosed volumes use `Nothing` for their inside cache.
+            isnothing(inside.inside_of) && return 1.
             property_indices = isnothing(inside.property_indices) ?
                 sorted_property_indices(geometry, inside.inside_of) : inside.property_indices
             prod_values(geometry.volume.$symbol, property_indices)
