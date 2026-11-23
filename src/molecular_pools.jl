@@ -9,7 +9,7 @@ module MolecularPoolsConfig
 
 import LinearAlgebra: diag
 
-export FreePool, BoundPool, MolecularPools, FixedFreePool, FixedBoundPool,
+export FreePool, BoundPool, MolecularPools, FixedPool, FixedFreePool, FixedBoundPool,
     FixedMolecularPools, PoolSpecificValues, fix_pools
 
 const PoolKey = Union{Symbol, Tuple{Symbol, Symbol}}
@@ -133,8 +133,11 @@ function BoundPool(name::Symbol; density=0., R1=0., R2=0., off_resonance=0.)
 end
 BoundPool(name::AbstractString; kwargs...) = BoundPool(Symbol(name); kwargs...)
 
-"""Immutable, concrete free-pool data used by a simulation."""
-struct FixedFreePool
+"""Common parent for fixed pools; `I` is the pool's local index."""
+abstract type FixedPool{I} end
+
+"""Immutable free-pool data whose local index is encoded in its type."""
+struct FixedFreePool{I} <: FixedPool{I}
     name::Symbol
     diffusivity::Float64
     density::Float64
@@ -143,14 +146,17 @@ struct FixedFreePool
     off_resonance::Float64
 end
 
-"""Immutable, concrete bound-pool data used by a simulation."""
-struct FixedBoundPool
+"""Immutable bound-pool data whose local index is encoded in its type."""
+struct FixedBoundPool{I} <: FixedPool{I}
     name::Symbol
     density::Float64
     R1::Float64
     R2::Float64
     off_resonance::Float64
 end
+
+"Legacy single-pool sentinel used until simulation evolution passes its active pool."
+const DEFAULT_FIXED_POOL = FixedFreePool{1}(:default, 1., 1., 0., 0., 0.)
 
 """
     MolecularPools(; free=[FreePool(:water)], bound=BoundPool[],
@@ -322,11 +328,11 @@ function fix_pools(pools::MolecularPools; diffusivity=3.)
         "permeability values must be nonnegative",
     ))
 
-    free = Tuple(FixedFreePool(pool.name,
+    free = Tuple(FixedFreePool{index}(pool.name,
         something(pool.diffusivity, Float64(diffusivity)), pool.density,
-        pool.R1, pool.R2, pool.off_resonance) for pool in pools.free)
-    bound = Tuple(FixedBoundPool(pool.name, pool.density, pool.R1, pool.R2,
-                                 pool.off_resonance) for pool in pools.bound)
+        pool.R1, pool.R2, pool.off_resonance) for (index, pool) in enumerate(pools.free))
+    bound = Tuple(FixedBoundPool{index}(pool.name, pool.density, pool.R1, pool.R2,
+                                       pool.off_resonance) for (index, pool) in enumerate(pools.bound))
     FixedMolecularPools(free, bound, _tuple_matrix(kff), _tuple_matrix(kbb),
                         _tuple_matrix(kfb), Tuple(pools.permeability))
 end

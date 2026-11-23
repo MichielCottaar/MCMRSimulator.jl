@@ -99,10 +99,10 @@ export BoundingBox, BoundingBoxNotSupported
 import .Properties: GlobalProperties, R1, R2, off_resonance
 @compat public GlobalProperties, R1, R2, off_resonance
 
-import .MolecularPoolsConfig: FreePool, BoundPool, MolecularPools, FixedFreePool,
+import .MolecularPoolsConfig: FreePool, BoundPool, MolecularPools, FixedPool, FixedFreePool,
     FixedBoundPool, FixedMolecularPools
 export FreePool, BoundPool, MolecularPools
-@compat public FixedFreePool, FixedBoundPool, FixedMolecularPools
+@compat public FixedPool, FixedFreePool, FixedBoundPool, FixedMolecularPools
 
 import .Plot: PlotPlane, plot_snapshot, plot_geometry, plot_trajectory, simulator_movie, plot_off_resonance, plot_sequence
 export PlotPlane, plot_snapshot, plot_geometry, plot_trajectory, simulator_movie, plot_off_resonance, plot_sequence

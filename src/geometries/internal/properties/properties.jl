@@ -1,6 +1,8 @@
 """MRI-property storage and lookup for physical geometries."""
 module Properties
 
+import ....MolecularPoolsConfig: FixedPool, DEFAULT_FIXED_POOL
+
 """
 MRI properties assigned to obstructions or groups of obstructions of type `S`.
 """
@@ -17,6 +19,11 @@ struct GeometryVectorProperties{S, G<:GeometryProperties{S}} <: GeometryProperti
 end
 
 struct GeometryTupleProperties{S, P<:Tuple} <: GeometryProperties{S}
+    properties::P
+end
+
+"""Select a pool-specific property tree using the index encoded in `FixedPool`."""
+struct GeometryPoolProperties{S, P<:Tuple} <: GeometryProperties{S}
     properties::P
 end
 
@@ -49,6 +56,17 @@ function GeometryTupleProperties(properties::Tuple)
     GeometryTupleProperties{S, typeof(properties)}(properties)
 end
 
+function GeometryPoolProperties(properties::Tuple)
+    children = map(_as_properties, properties)
+    isempty(children) && throw(ArgumentError("cannot infer a property type from an empty pool tuple"))
+    S = eltype(first(children))
+    isconcretetype(S) || throw(ArgumentError("property type must be concrete"))
+    all(eltype(property) === S for property in children) || throw(ArgumentError(
+        "all pool property children must have the same concrete value type",
+    ))
+    GeometryPoolProperties{S, typeof(children)}(children)
+end
+
 """Build the property-tree node storing source obstruction IDs."""
 function geometry_id_properties(ids::AbstractVector)
     isempty(ids) && return GeometryVectorProperties{Tuple{UInt, Int}, GeometryLeafProperties{Tuple{UInt, Int}}}(
@@ -57,17 +75,22 @@ function geometry_id_properties(ids::AbstractVector)
     GeometryVectorProperties([GeometryLeafProperties(id) for id in ids])
 end
 
-"""Return the property value and the path consumed before reaching its scalar leaf."""
-function get_value(property, ::Tuple)
+"""Return a property value and the consumed path for an explicit fixed pool."""
+function get_value(property, ::Tuple, ::FixedPool=DEFAULT_FIXED_POOL)
     property, ()
 end
 
-get_value(properties::GeometryLeafProperties, ::Tuple) = (properties.value, ())
+get_value(properties::GeometryLeafProperties, ::Tuple, ::FixedPool=DEFAULT_FIXED_POOL) = (properties.value, ())
 
-function get_value(properties::GeometryProperties, index::Tuple)
+function get_value(properties::GeometryPoolProperties, index::Tuple, pool::FixedPool{I}=DEFAULT_FIXED_POOL) where {I}
+    value, consumed = get_value(properties.properties[I], index, pool)
+    value, (I, consumed...)
+end
+
+function get_value(properties::GeometryProperties, index::Tuple, pool::FixedPool=DEFAULT_FIXED_POOL)
     isempty(index) && throw(ArgumentError("property index is empty for a nested property"))
     child_index = index[1]
-    value, consumed = get_value(properties.properties[child_index], Base.tail(index))
+    value, consumed = get_value(properties.properties[child_index], Base.tail(index), pool)
     value, (child_index, consumed...)
 end
 
@@ -82,20 +105,30 @@ end
 
 get_all_values(properties::GeometryLeafProperties{S}, ::Tuple) where {S} = Set{S}((properties.value, ))
 
-"""Sum each distinct property-tree leaf once, assuming that the `indices` are ordered."""
-function sum_values(properties::GeometryProperties, indices)
-    total = zero(eltype(properties))
+function get_all_values(properties::GeometryPoolProperties, index::Tuple)
+    Set{eltype(properties)}(Iterators.flatten(
+        get_all_values(child, index) for child in properties.properties
+    ))
+end
+
+get_all_values(properties::GeometryPoolProperties, index::Tuple, ::FixedPool{I}) where {I} =
+    get_all_values(properties.properties[I], index)
+
+"""Combine each distinct property-tree leaf once for the requested pool."""
+function _combine_values(combine, initial, properties::GeometryProperties, indices, pool::FixedPool=DEFAULT_FIXED_POOL)
+    total = initial
     previous = nothing
     for index in indices
-        value, consumed = get_value(properties, index)
-        if consumed == previous
-            continue
-        end
+        value, consumed = get_value(properties, index, pool)
+        consumed == previous && continue
         previous = consumed
-        total += value
+        total = combine(total, value)
     end
     total
 end
+
+sum_values(properties::GeometryProperties, indices, pool::FixedPool=DEFAULT_FIXED_POOL) =
+    _combine_values(+, zero(eltype(properties)), properties, indices, pool)
 
 """
     additional_product_factor(properties, hit_volume, already_inside, to_property_index)
@@ -115,48 +148,49 @@ function additional_product_factor(
     hit_volume::Tuple,
     already_inside,
     to_property_index,
+    pool::FixedPool=DEFAULT_FIXED_POOL,
 )
     property_index = to_property_index(hit_volume)
     isnothing(property_index) && return one(eltype(properties))
-    value, consumed = get_value(properties, property_index)
+    value, consumed = get_value(properties, property_index, pool)
     inside_hit_volume = false
     for other_index in already_inside
         if other_index == hit_volume
             inside_hit_volume = true
-            continue # this is not one of the other indices
+            continue
         end
         other_property_index = to_property_index(other_index)
         isnothing(other_property_index) && continue
-        _, other_consumed = get_value(properties, other_property_index)
+        _, other_consumed = get_value(properties, other_property_index, pool)
         consumed == other_consumed && return one(value)
     end
-    if inside_hit_volume
-        return inv(value)
-    else
-        return value
-    end
+    inside_hit_volume ? inv(value) : value
 end
 
-"""Multiply each distinct property-tree leaf once, assuming that the `indices` are ordered."""
-function prod_values(properties::GeometryProperties, indices)
-    total = one(eltype(properties))
-    previous = nothing
-    for index in indices
-        value, consumed = get_value(properties, index)
-        if consumed == previous
-            continue
-        end
-        previous = consumed
-        total *= value
-    end
-    total
-end
+prod_values(properties::GeometryProperties, indices, pool::FixedPool=DEFAULT_FIXED_POOL) =
+    _combine_values(*, one(eltype(properties)), properties, indices, pool)
 
 function _all_property_values(properties::Tuple)
     all(property -> property isa GeometryLeafProperties, properties) && return (
         length(properties) == 1 ? properties[1].value : Tuple(property.value for property in properties)
         for _ in 1:1
     )
+
+    if all(property -> property isa GeometryPoolProperties || property isa GeometryLeafProperties, properties)
+        pool_properties = filter(property -> property isa GeometryPoolProperties, properties)
+        length_properties = length(first(pool_properties).properties)
+        all(length(property.properties) == length_properties for property in pool_properties) ||
+            throw(ArgumentError("pool property structures must have matching lengths"))
+        return Iterators.flatten(
+            (
+                _all_property_values(Tuple(
+                    property isa GeometryLeafProperties ? property : property.properties[index]
+                    for property in properties
+                ))
+                for index in 1:length_properties
+            ),
+        )
+    end
 
     if all(property -> property isa GeometryVectorProperties || property isa GeometryLeafProperties, properties)
         vector_properties = filter(property -> property isa GeometryVectorProperties, properties)
@@ -203,5 +237,8 @@ function all_property_values(properties::GeometryProperties...)
     isempty(properties) && throw(ArgumentError("at least one property is required"))
     _all_property_values(properties)
 end
+
+all_property_values(properties::GeometryPoolProperties) =
+    Iterators.flatten(all_property_values(property) for property in properties.properties)
 
 end

@@ -3275,6 +3275,37 @@ end
         Properties.GeometryLeafProperties(2),
     ))
 
+    fixed_pools = mr.MolecularPoolsConfig.fix_pools(mr.MolecularPools(
+        free=[mr.FreePool(:water), mr.FreePool(:metabolite)],
+        bound=[mr.BoundPool(:membrane), mr.BoundPool(:protein)],
+    ))
+    @test fixed_pools.free[1] isa mr.MolecularPoolsConfig.FixedPool{1}
+    @test fixed_pools.free[2] isa mr.MolecularPoolsConfig.FixedPool{2}
+    @test fixed_pools.bound[1] isa mr.MolecularPoolsConfig.FixedPool{1}
+    pool_properties = Properties.GeometryPoolProperties((
+        Properties.GeometryVectorProperties([1.0, 2.0]),
+        Properties.GeometryVectorProperties([10.0, 20.0]),
+    ))
+    @test pool_properties isa Properties.GeometryProperties{Float64}
+    @test Properties.get_value(pool_properties, (2,), fixed_pools.free[1]) == (2.0, (1, 2))
+    @test Properties.get_value(pool_properties, (2,), fixed_pools.bound[2]) == (20.0, (2, 2))
+    @test Properties.get_value(pool_properties, (2,)) == (2.0, (1, 2))
+    @test Properties.sum_values(pool_properties, [(1,), (2,)], fixed_pools.free[2]) == 30.0
+    @test Properties.prod_values(pool_properties, [(1,), (2,)], fixed_pools.free[1]) == 2.0
+    @test Properties.get_all_values(pool_properties, (1,)) == Set([1.0, 10.0])
+    @test collect(Properties.all_property_values(pool_properties)) == [1.0, 2.0, 10.0, 20.0]
+    @test_throws BoundsError Properties.get_value(
+        pool_properties,
+        (1,),
+        mr.MolecularPoolsConfig.FixedFreePool{3}(:missing, 1., 1., 0., 0., 0.),
+    )
+    vector_pool_properties = Properties.GeometryPoolProperties((
+        SVector(0.0, 1.0, 2.0),
+        SVector(0.0, 3.0, 4.0),
+    ))
+    @test Properties.get_value(vector_pool_properties, (), fixed_pools.free[1]) ==
+        (SVector(0.0, 1.0, 2.0), (1,))
+
     sphere = BaseObstructions.Sphere(1.0)
     @test has_single_inside(typeof(sphere))
     @test isinside_single(sphere, SVector(0.0, 0.0, 0.0))
