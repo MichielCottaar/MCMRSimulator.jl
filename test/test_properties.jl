@@ -121,6 +121,13 @@ import MCMRSimulator.Geometries.User.Obstructions.Fields: value_for_pool
         @test geometry.free_exchange[(water, metabolite)] == 0.2
         @test_throws ArgumentError geometry.free_exchange[water] = 1.
         @test_throws ArgumentError geometry.R1_inside[(water, metabolite)] = 1.
+        @test_throws ArgumentError geometry.radius[water] = 10.
+
+        geometry.relative_diffusivity[water] = 0.4
+        geometry.relaxation[water] = 0.2
+        @test geometry.relative_diffusivity[water] == 0.4
+        @test geometry.relaxation[water] == 0.2
+        @test_throws ArgumentError geometry.relaxation[(water, metabolite)] = 0.3
 
         geometry.free_exchange[(water, metabolite)] = 2.
         geometry.free_exchange[(metabolite, water)] = 4.

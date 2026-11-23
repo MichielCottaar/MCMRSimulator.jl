@@ -16,6 +16,7 @@ const PoolKey = Union{Symbol, Tuple{Symbol, Symbol}}
 const PoolValue{T} = Union{Nothing, T, Vector{Union{Nothing, T}}}
 
 abstract type PoolKeyStyle end
+struct NoPoolKey <: PoolKeyStyle end
 struct SinglePoolKey <: PoolKeyStyle end
 struct SymmetricPoolPairKey <: PoolKeyStyle end
 
@@ -50,6 +51,10 @@ end
 normalize_pool_key(::Type{SinglePoolKey}, key) = key isa Tuple ? throw(ArgumentError(
     "this pool value must be indexed by a single pool",
 )) : pool_name(key)
+
+normalize_pool_key(::Type{NoPoolKey}, key) = throw(ArgumentError(
+    "this field is not pool-specific and cannot be indexed by a pool",
+))
 
 function normalize_pool_key(::Type{SymmetricPoolPairKey}, key)
     key isa Tuple && length(key) == 2 || throw(ArgumentError(

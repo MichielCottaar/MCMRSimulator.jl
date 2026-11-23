@@ -6,11 +6,11 @@ module Fields
 import StaticArrays: SMatrix
 import .....Methods: get_rotation
 import .....MolecularPoolsConfig: PoolSpecificValues,
-    SinglePoolKey, SymmetricPoolPairKey, normalize_pool_key, pool_value,
+    NoPoolKey, SinglePoolKey, SymmetricPoolPairKey, normalize_pool_key, pool_value,
     pool_override, set_pool_value!, copy_pool_overrides!
 
 """
-    Field{T}(name::Symbol[, description::String[, default_value::T]]; per_surface=false, per_volume=false, only_group=false, required=false)
+    Field{T}(name::Symbol[, description::String[, default_value::T]]; per_surface=false, per_volume=false, pool_specific=false, only_group=false, required=false)
 
 Represents a property of an obstruction with:
 - `Type`: type of the property value (can also be Nothing unless `required` is true).
@@ -19,6 +19,7 @@ Represents a property of an obstruction with:
 - `default_value`: what the value is set to if not provided by the user.
 - `per_surface`: can have a different value for each surface in the obstruction.
 - `per_volume`: can have a different value within each enclosed volume of the obstruction.
+- `pool_specific`: can have a different value for each molecular pool.
 - `required`: if true, the user has to provide a value, which cannot be nothing.
 """
 struct Field{T}
@@ -27,10 +28,11 @@ struct Field{T}
     default_value :: Union{Nothing, T}
     per_surface :: Bool
     per_volume :: Bool
+    pool_specific :: Bool
     only_group :: Bool
     required :: Bool
-    function Field{T}(name, description="", default_value=nothing; per_surface=false, per_volume=false, only_group=false, required=false) where {T}
-        new{T}(name, description, default_value, per_surface, per_volume, only_group, required)
+    function Field{T}(name, description="", default_value=nothing; per_surface=false, per_volume=false, pool_specific=false, only_group=false, required=false) where {T}
+        new{T}(name, description, default_value, per_surface, per_volume, pool_specific, only_group, required)
     end
 end
 
@@ -101,7 +103,13 @@ mutable struct FieldValue{T, K}
         if isnothing(value)
             value = field.default_value
         end
-        key_style = field.name in pair_pool_fields ? SymmetricPoolPairKey : SinglePoolKey
+        key_style = if !field.pool_specific
+            NoPoolKey
+        elseif field.name in pair_pool_fields
+            SymmetricPoolPairKey
+        else
+            SinglePoolKey
+        end
         pool_data = PoolSpecificValues{T, key_style}(value)
         res = new{T, key_style}(field, n_obstructions, category, pool_data)
         return res
@@ -254,17 +262,17 @@ function Base.show(io::IO, fv::FieldValue)
 end
 
 property_fields = (
-    Field{Float64}(:relative_diffusivity, "Diffusivity relative to the global extracellular diffusivity (finite and nonnegative).", 1., per_volume=true, required=true),
-    Field{Float64}(:volume_density, "Volume proton density relative to extracellular free water (finite and nonnegative).", 1., per_volume=true, required=true),
-    Field{Float64}(:R1, "Additional longitudinal relaxation rate (kHz).", 0., per_volume=true, per_surface=true, required=true),
-    Field{Float64}(:R2, "Additional transverse relaxation rate (kHz).", 0., per_volume=true, per_surface=true, required=true),
-    Field{Float64}(:off_resonance, "Additional off-resonance field offset (kHz).", 0., per_volume=true, per_surface=true, required=true),
-    Field{Float64}(:dwell_time, "Average time a particle stays stuck to the surface (ms).", per_surface=true),
-    Field{Float64}(:free_exchange, "Symmetric free-pool exchange rate coefficient.", 0., per_volume=true),
-    Field{Float64}(:bound_exchange, "Symmetric bound-pool exchange rate coefficient.", 0., per_surface=true),
-    Field{Float64}(:density, "Surface density of stuck particles relative to the volume density (um).", per_surface=true),
-    Field{Float64}(:permeability, "Rate of particle passing through the obstruction in arbitrary units.", per_surface=true),
-    Field{Float64}(:relaxation, "Rate of signal loss at each collision. The actual signal loss at each collision is e^(-x * sqrt(t)), where x is this rate and t is the timestep.", per_surface=true),
+    Field{Float64}(:relative_diffusivity, "Diffusivity relative to the global extracellular diffusivity (finite and nonnegative).", 1., per_volume=true, pool_specific=true, required=true),
+    Field{Float64}(:volume_density, "Volume proton density relative to extracellular free water (finite and nonnegative).", 1., per_volume=true, pool_specific=true, required=true),
+    Field{Float64}(:R1, "Additional longitudinal relaxation rate (kHz).", 0., per_volume=true, per_surface=true, pool_specific=true, required=true),
+    Field{Float64}(:R2, "Additional transverse relaxation rate (kHz).", 0., per_volume=true, per_surface=true, pool_specific=true, required=true),
+    Field{Float64}(:off_resonance, "Additional off-resonance field offset (kHz).", 0., per_volume=true, per_surface=true, pool_specific=true, required=true),
+    Field{Float64}(:dwell_time, "Average time a particle stays stuck to the surface (ms).", per_surface=true, pool_specific=true),
+    Field{Float64}(:free_exchange, "Symmetric free-pool exchange rate coefficient.", 0., per_volume=true, pool_specific=true),
+    Field{Float64}(:bound_exchange, "Symmetric bound-pool exchange rate coefficient.", 0., per_surface=true, pool_specific=true),
+    Field{Float64}(:density, "Surface density of stuck particles relative to the volume density (um).", per_surface=true, pool_specific=true),
+    Field{Float64}(:permeability, "Rate of particle passing through the obstruction in arbitrary units.", per_surface=true, pool_specific=true),
+    Field{Float64}(:relaxation, "Rate of signal loss at each collision. The actual signal loss at each collision is e^(-x * sqrt(t)), where x is this rate and t is the timestep.", per_surface=true, pool_specific=true),
     Field{Float64}(:size_scale, "Size of the smallest obstructions. If not set explicitly, this will be determined by the minimum radius or distance between objects (see `size_scale`).", only_group=true),
 )
 
