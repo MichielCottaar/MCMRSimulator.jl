@@ -33,6 +33,9 @@ end
 
 description(f::Field) = f.description
 
+const PoolKey = Union{Symbol, Tuple{Symbol, Symbol}}
+const PoolValue{T} = Union{Nothing, T, Vector{Union{Nothing, T}}}
+
 """
     convert_value(T, value, required::Bool)
 
@@ -76,7 +79,8 @@ mutable struct FieldValue{T}
     field :: Field
     n_obstructions :: Int
     category :: Union{Nothing, Symbol}
-    value :: Union{Nothing, T, Vector{Union{Nothing, T}}}
+    value :: PoolValue{T}
+    pool_values :: Dict{PoolKey, PoolValue{T}}
     function FieldValue(field::Field{T}, n_obstructions, varargs...) where {T}
         if field.per_surface || field.per_volume
             (category, varargs...) = varargs
@@ -98,7 +102,7 @@ mutable struct FieldValue{T}
         if isnothing(value)
             value = field.default_value
         end
-        res = new{T}(field, n_obstructions, category, value)
+        res = new{T}(field, n_obstructions, category, value, Dict{PoolKey, PoolValue{T}}())
         return res
     end
 end
@@ -126,6 +130,103 @@ function Base.setproperty!(v::FieldValue{T}, s::Symbol, value) where {T}
         end
     end
     setfield!(v, s, value)
+end
+
+const pair_pool_fields = (:dwell_time, :free_exchange, :bound_exchange)
+
+_pool_name(pool::Symbol) = pool
+_pool_name(pool::AbstractString) = Symbol(pool)
+function _pool_name(pool)
+    hasproperty(pool, :name) || throw(ArgumentError(
+        "pool keys must be named pool objects, Symbols, or Strings",
+    ))
+    name = getproperty(pool, :name)
+    name isa Symbol || throw(ArgumentError("pool names must be Symbols"))
+    name
+end
+
+function _pool_key(fv::FieldValue, key)
+    if fv.field.name in pair_pool_fields
+        key isa Tuple && length(key) == 2 || throw(ArgumentError(
+            "$(fv.field.name) must be indexed by a pair of pools",
+        ))
+        names = (_pool_name(key[1]), _pool_name(key[2]))
+        return isless(String(names[1]), String(names[2])) ? names : reverse(names)
+    end
+    key isa Tuple && throw(ArgumentError(
+        "$(fv.field.name) must be indexed by a single pool",
+    ))
+    _pool_name(key)
+end
+
+function _validated_value(fv::FieldValue{T}, value) where {T}
+    value = convert_value(T, value)
+    if isnothing(value) && fv.field.required
+        throw(ArgumentError("Cannot set nothing to required $(fv.field)"))
+    elseif value isa AbstractVector
+        fv.field.required && any(isnothing, value) && throw(ArgumentError(
+            "Cannot set nothing(s) to required $(fv.field)",
+        ))
+        fv.field.only_group && throw(ArgumentError(
+            "Cannot set an array of values to $(fv.field), which expects to be the same across obstructions.",
+        ))
+        fv.n_obstructions > 0 && length(value) != fv.n_obstructions && throw(ArgumentError(
+            "Expected one value for each of the $(fv.n_obstructions) obstructions to $(fv.field), not $(length(value)) values.",
+        ))
+    end
+    value
+end
+
+"Set a value for one pool or a (symmetric) pair of pools, retaining the default for other pools."
+function Base.setindex!(fv::FieldValue, value, pool_key)
+    key = _pool_key(fv, pool_key)
+    fv.pool_values[key] = _validated_value(fv, value)
+    value
+end
+
+"Return the pool-specific value, falling back to the geometry-wide value."
+function value_for_pool(fv::FieldValue, pool_key; obstruction_index=nothing)
+    key = _pool_key(fv, pool_key)
+    value = get(fv.pool_values, key, fv.value)
+    if !isnothing(obstruction_index) && value isa AbstractVector
+        pool_value = value[obstruction_index]
+        return isnothing(pool_value) ? fv[obstruction_index] : pool_value
+    end
+    value
+end
+
+Base.getindex(fv::FieldValue, pool_key) = value_for_pool(fv, pool_key)
+
+function set_pool_value!(fv::FieldValue{T}, pool_key, value, indices) where {T}
+    key = _pool_key(fv, pool_key)
+    selected = collect(indices)
+    if selected == collect(1:fv.n_obstructions)
+        fv.pool_values[key] = _validated_value(fv, value)
+        return value
+    end
+
+    incoming = value isa AbstractVector ? value : fill(value, length(selected))
+    length(incoming) == length(selected) || throw(ArgumentError(
+        "Expected one pool-specific value for each of the $(length(selected)) selected obstructions, got $(length(incoming))",
+    ))
+    existing = get(fv.pool_values, key, nothing)
+    values = if existing isa AbstractVector
+        Union{Nothing, T}[existing...]
+    elseif isnothing(existing)
+        Union{Nothing, T}[nothing for _ in 1:fv.n_obstructions]
+    else
+        Union{Nothing, T}[existing for _ in 1:fv.n_obstructions]
+    end
+    for (index, item) in zip(selected, incoming)
+        if isnothing(item)
+            fv.field.required && throw(ArgumentError("Cannot set nothing to required $(fv.field)"))
+            values[index] = nothing
+        else
+            values[index] = convert_value(T, item)
+        end
+    end
+    fv.pool_values[key] = values
+    value
 end
 
 isglobal(fv::FieldValue{T}) where {T} = fv.value isa Union{Nothing, T}
@@ -158,6 +259,7 @@ end
 function Base.show(io::IO, fv::FieldValue)
     text = isnothing(fv.category) ? "" : " in $(fv.category)"
     print(io, "$(fv.field)$(text) = $(fv.value)")
+    isempty(fv.pool_values) || print(io, ", pool-specific = $(fv.pool_values)")
 end
 
 property_fields = (
@@ -167,6 +269,8 @@ property_fields = (
     Field{Float64}(:R2, "Additional transverse relaxation rate (kHz).", 0., per_volume=true, per_surface=true, required=true),
     Field{Float64}(:off_resonance, "Additional off-resonance field offset (kHz).", 0., per_volume=true, per_surface=true, required=true),
     Field{Float64}(:dwell_time, "Average time a particle stays stuck to the surface (ms).", per_surface=true),
+    Field{Float64}(:free_exchange, "Symmetric free-pool exchange rate coefficient.", 0., per_volume=true),
+    Field{Float64}(:bound_exchange, "Symmetric bound-pool exchange rate coefficient.", 0., per_surface=true),
     Field{Float64}(:density, "Surface density of stuck particles relative to the volume density (um).", per_surface=true),
     Field{Float64}(:permeability, "Rate of particle passing through the obstruction in arbitrary units.", per_surface=true),
     Field{Float64}(:relaxation, "Rate of signal loss at each collision. The actual signal loss at each collision is e^(-x * sqrt(t)), where x is this rate and t is the timestep.", per_surface=true),

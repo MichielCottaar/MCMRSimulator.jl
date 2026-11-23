@@ -11,6 +11,7 @@ import MCMRSimulator.Geometries.Internal.Properties:
     GeometryLeafProperties, GeometryVectorProperties, additional_product_factor, get_value
 import MCMRSimulator.Geometries.Internal: inside_sampling, volume_sampling
 import MCMRSimulator.Geometries.Internal.InternalBoundingBoxes: InternalBoundingBox
+import MCMRSimulator.Geometries.User.Obstructions.Fields: value_for_pool
 
     @testset "Volume factors" begin
     origin = SVector(0., 0., 0.)
@@ -105,6 +106,85 @@ import MCMRSimulator.Geometries.Internal.InternalBoundingBoxes: InternalBounding
         legacy = mr.read_geometry_json("{\"type\":\"Spheres\",\"radius\":1}")
         @test legacy.relative_diffusivity.value == 1.
         @test legacy.volume_density.value == 1.
+    end
+
+    @testset "Pool-specific geometry field values" begin
+        water = mr.FreePool(:water)
+        metabolite = mr.FreePool(:metabolite)
+        membrane = mr.BoundPool(:membrane)
+        protein = mr.BoundPool(:protein)
+
+        geometry = mr.Spheres(radius=1., R1_inside=1., free_exchange=0.2)
+        geometry.R1_inside[water] = 3.
+        @test geometry.R1_inside[water] == 3.
+        @test geometry.R1_inside[metabolite] == 1.
+        @test geometry.free_exchange[(water, metabolite)] == 0.2
+        @test_throws ArgumentError geometry.free_exchange[water] = 1.
+        @test_throws ArgumentError geometry.R1_inside[(water, metabolite)] = 1.
+
+        geometry.free_exchange[(water, metabolite)] = 2.
+        geometry.free_exchange[(metabolite, water)] = 4.
+        @test geometry.free_exchange[(water, metabolite)] == 4.
+        @test geometry.free_exchange[(metabolite, water)] == 4.
+
+        geometry.dwell_time[(water, membrane)] = 1.
+        geometry.dwell_time[(membrane, water)] = 2.
+        @test geometry.dwell_time[(water, membrane)] == 2.
+        @test geometry.dwell_time[(membrane, water)] == 2.
+
+        geometry.bound_exchange[(membrane, protein)] = 5.
+        geometry.bound_exchange[(protein, membrane)] = 6.
+        @test geometry.bound_exchange[(membrane, protein)] == 6.
+
+        multiple = mr.Spheres(radius=[1., 2.], R1_inside=1.)
+        multiple.R1_inside[water] = [2., 3.]
+        @test multiple.R1_inside[water] == [2., 3.]
+        getproperty(multiple[2:2], :R1_inside)[water] = 4.
+        @test multiple.R1_inside[water] == [2., 4.]
+        @test multiple.R1_inside[metabolite] == 1.
+        materialized = mr.Geometries.User.Obstructions.ObstructionGroups.materialize(multiple[2:2])
+        @test materialized.R1_inside[water] == [4.]
+
+        # A pool-specific value for one member takes precedence there and
+        # falls back to the group's scalar value for other members.
+        scalar_base = mr.Spheres(radius=[1., 2.], R1_inside=1.)
+        getproperty(scalar_base[2:2], :R1_inside)[water] = 4.
+        scalar_base_field = scalar_base.R1_inside
+        @test scalar_base_field.value == 1.
+        @test value_for_pool(scalar_base_field, water; obstruction_index=1) == 1.
+        @test value_for_pool(scalar_base_field, water; obstruction_index=2) == 4.
+
+        # A scalar pool override applies across a per-member base vector.
+        member_base = mr.Spheres(radius=[1., 2.], R1_inside=[1., 2.])
+        member_base.R1_inside[water] = 3.
+        member_base_field = member_base.R1_inside
+        @test value_for_pool(member_base_field, water; obstruction_index=1) == 3.
+        @test value_for_pool(member_base_field, water; obstruction_index=2) == 3.
+        @test value_for_pool(member_base_field, metabolite; obstruction_index=1) == 1.
+        @test value_for_pool(member_base_field, metabolite; obstruction_index=2) == 2.
+
+        # A member-specific pool override falls back to each member's own base.
+        member_pool_override = mr.Spheres(radius=[1., 2.], R1_inside=[1., 2.])
+        getproperty(member_pool_override[2:2], :R1_inside)[water] = 5.
+        member_pool_field = member_pool_override.R1_inside
+        @test value_for_pool(member_pool_field, water; obstruction_index=1) == 1.
+        @test value_for_pool(member_pool_field, water; obstruction_index=2) == 5.
+
+        # A later member-specific override changes only that member of an
+        # existing group-wide pool override.
+        member_pool_override.R1_inside[water] = 6.
+        getproperty(member_pool_override[2:2], :R1_inside)[water] = 7.
+        member_pool_field = member_pool_override.R1_inside
+        @test value_for_pool(member_pool_field, water; obstruction_index=1) == 6.
+        @test value_for_pool(member_pool_field, water; obstruction_index=2) == 7.
+
+        # Materializing a subset retains both the override and its base fallback.
+        materialized_member = mr.Geometries.User.Obstructions.ObstructionGroups.materialize(
+            member_pool_override[1:1],
+        )
+        materialized_field = materialized_member.R1_inside
+        @test value_for_pool(materialized_field, water; obstruction_index=1) == 6.
+        @test materialized_field.value == [1.]
     end
 
     @testset "Inside sampling weights overlapping volume densities" begin

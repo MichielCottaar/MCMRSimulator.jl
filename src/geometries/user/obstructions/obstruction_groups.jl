@@ -4,7 +4,7 @@ Defines `ObstructionGroupData`, `ObstructionGroup`, and `IndexedObstruction`.
 module ObstructionGroups
 
 import ..ObstructionTypes: ObstructionType, key_value_pairs
-import ..Fields: Field, FieldValue, isglobal, value_as_vector
+import ..Fields: Field, FieldValue, isglobal, value_as_vector, set_pool_value!, value_for_pool
 import ....Internal: all_geometry_ids
 
 struct ObstructionGroupData{N}
@@ -172,6 +172,14 @@ Base.getindex(view::FieldValueView, mask::AbstractVector{Bool}) = view[findall(m
 Base.getindex(view::FieldValueView, indices::AbstractRange{<:Integer}) =
     FieldValueView(view.field_value, Int[view.indices[index] for index in indices], view.n_data)
 Base.getindex(view::FieldValueView, ::Colon) = view
+function Base.getindex(view::FieldValueView, pool_key)
+    field_value = view.field_value
+    key_value = value_for_pool(field_value, pool_key)
+    if key_value isa AbstractVector
+        return [isnothing(key_value[index]) ? field_value[index] : key_value[index] for index in view.indices]
+    end
+    key_value
+end
 function Base.setindex!(view::FieldValueView, value, index::Int)
     setindex!(view.field_value, value, view.indices[index])
 end
@@ -183,6 +191,9 @@ function Base.setindex!(view::FieldValueView, values::AbstractVector, indices::U
     values
 end
 Base.setindex!(view::FieldValueView, values::AbstractVector, mask::AbstractVector{Bool}) = setindex!(view, values, findall(mask))
+function Base.setindex!(view::FieldValueView, value, pool_key)
+    set_pool_value!(view.field_value, pool_key, value, view.indices)
+end
 value_as_vector(view::FieldValueView) = isglobal(view) ? fill(view.value, length(view)) : collect(view.value)
 
 """Materialize a group view while preserving global fields and selected source values."""
@@ -206,6 +217,11 @@ function materialize(group::ObstructionGroup)
         copied = isnothing(field_value.category) ?
             FieldValue(field_value.field, n_values, value) :
             FieldValue(field_value.field, n_values, field_value.category, value)
+        copied.pool_values = typeof(copied.pool_values)(
+            key => (pool_value isa AbstractVector && length(pool_value) == data.n_obstructions ?
+                    pool_value[group.indices] : deepcopy(pool_value))
+            for (key, pool_value) in field_value.pool_values
+        )
         field_values[name] = copied
         copied_values[field_value] = copied
     end
