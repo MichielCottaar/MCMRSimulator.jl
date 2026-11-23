@@ -12,6 +12,7 @@ import MCMRSimulator.Geometries.Internal.Properties:
 import MCMRSimulator.Geometries.Internal: inside_sampling, volume_sampling
 import MCMRSimulator.Geometries.Internal.InternalBoundingBoxes: InternalBoundingBox
 import MCMRSimulator.Geometries.User.Obstructions.Fields: value_for_pool
+import MCMRSimulator.Geometries.Internal.Properties: GeometryPoolProperties
 
     @testset "Volume factors" begin
     origin = SVector(0., 0., 0.)
@@ -248,6 +249,118 @@ import MCMRSimulator.Geometries.User.Obstructions.Fields: value_for_pool
         fixed_matrix_config = mr.MolecularPoolsConfig.fix_pools(matrix_config)
         @test fixed_matrix_config.free_exchange[1][2] == 7.
         @test fixed_matrix_config.free_exchange[2][1] == 7.
+    end
+
+    @testset "Pool-aware geometry fixing" begin
+        water = mr.FreePool(:water)
+        metabolite = mr.FreePool(:metabolite)
+        membrane = mr.BoundPool(:membrane)
+        protein = mr.BoundPool(:protein)
+        molecular_pools = mr.MolecularPools(free=[water, metabolite], bound=[membrane, protein])
+        fixed_pools = mr.MolecularPoolsConfig.fix_pools(molecular_pools)
+
+        uniform_geometry = mr.fix(mr.Spheres(radius=1.), fixed_pools)
+        @test !(uniform_geometry.volume.R1 isa GeometryPoolProperties)
+        @test !(uniform_geometry.surface.R1 isa GeometryPoolProperties)
+        @test !(uniform_geometry.surface.surface_relaxation isa GeometryPoolProperties)
+
+        legacy_surface_density = mr.fix(
+            mr.Spheres(radius=1., surface_density=3.),
+            mr.MolecularPools(),
+        )
+        @test first(mr.Geometries.Internal.Properties.get_value(
+            legacy_surface_density.surface.density, (1,),
+            legacy_surface_density.molecular_pools.bound[1],
+        )) == 3.
+
+        geometry = mr.Spheres(radius=1., relative_diffusivity=1., R1_inside=0.)
+        geometry.relative_diffusivity[water] = 2.
+        fixed_geometry = mr.fix(geometry, fixed_pools)
+        @test fixed_geometry.molecular_pools === fixed_pools
+        @test fixed_geometry.volume.relative_diffusivity isa GeometryPoolProperties
+        @test mr.Geometries.Internal.Properties.get_value(
+            fixed_geometry.volume.relative_diffusivity, (), fixed_pools.free[1],
+        ) == (2., (1,))
+        @test mr.Geometries.Internal.Properties.get_value(
+            fixed_geometry.volume.relative_diffusivity, (), fixed_pools.free[2],
+        ) == (1., (2,))
+        @test !(fixed_geometry.volume.R1 isa GeometryPoolProperties)
+
+        geometry.R1_inside[water] = 3.
+        fixed_geometry = mr.fix(geometry, fixed_pools)
+        @test first(mr.Geometries.Internal.Properties.get_value(
+            fixed_geometry.volume.R1, (), fixed_pools.free[1],
+        )) == 3.
+
+        geometry.R1_surface[membrane] = 4.
+        geometry.R1_surface[protein] = 6.
+        geometry.relaxation[water] = 0.2
+        geometry.relaxation[metabolite] = 0.3
+        fixed_geometry = mr.fix(geometry, fixed_pools)
+        @test fixed_geometry.surface.R1 isa GeometryPoolProperties
+        @test first(mr.Geometries.Internal.Properties.get_value(
+            fixed_geometry.surface.R1, (), fixed_pools.bound[1],
+        )) == 4.
+        @test first(mr.Geometries.Internal.Properties.get_value(
+            fixed_geometry.surface.R1, (), fixed_pools.bound[2],
+        )) == 6.
+        @test first(mr.Geometries.Internal.Properties.get_value(
+            fixed_geometry.surface.surface_relaxation, (), fixed_pools.free[1],
+        )) == 0.2
+
+        liminal_first = mr.Spheres(radius=1., relative_diffusivity=1.)
+        liminal_first.relative_diffusivity[water] = 2.
+        liminal = mr.fix(mr.LiminalGeometry(
+            geometries=[
+                (1., liminal_first),
+                (1., mr.Spheres(radius=1., relative_diffusivity=1.)),
+            ],
+            extracellular_fraction=0.25,
+        ), molecular_pools)
+        @test liminal.volume.relative_diffusivity isa GeometryPoolProperties
+        @test first(mr.Geometries.Internal.Properties.get_value(
+            liminal.volume.relative_diffusivity, (1,), fixed_pools.free[1],
+        )) == 2.
+        @test first(mr.Geometries.Internal.Properties.get_value(
+            liminal.volume.relative_diffusivity, (1,), fixed_pools.free[2],
+        )) == 1.
+
+        geometry.free_exchange[(water, metabolite)] = 3.
+        geometry.dwell_time[(water, membrane)] = 5.
+        geometry.bound_exchange[(membrane, protein)] = 2.
+        fixed_geometry = mr.fix(geometry, fixed_pools)
+        @test first(mr.Geometries.Internal.Properties.get_value(
+            fixed_geometry.volume.free_exchange, (), fixed_pools.free[1],
+        )) == [0., 3.]
+        @test first(mr.Geometries.Internal.Properties.get_value(
+            fixed_geometry.surface.dwell_time_from_free, (), fixed_pools.free[1],
+        )) == [5., 0.]
+        @test first(mr.Geometries.Internal.Properties.get_value(
+            fixed_geometry.surface.dwell_time_from_bound, (), fixed_pools.bound[1],
+        )) == [5., 0.]
+        @test first(mr.Geometries.Internal.Properties.get_value(
+            fixed_geometry.surface.bound_exchange, (), fixed_pools.bound[1],
+        )) == [0., 2.]
+
+        missing_pool_geometry = mr.Spheres(radius=1.)
+        missing_pool_geometry.R1_inside[mr.FreePool(:not_configured)] = 2.
+        @test_throws ArgumentError mr.fix(missing_pool_geometry, molecular_pools)
+
+        invalid_pair_geometry = mr.Spheres(radius=1.)
+        invalid_pair_geometry.free_exchange[(water, membrane)] = 1.
+        @test_throws ArgumentError mr.fix(invalid_pair_geometry, molecular_pools)
+
+        invalid_volume_pool = mr.Spheres(radius=1.)
+        invalid_volume_pool.R1_inside[membrane] = 1.
+        @test_throws ArgumentError mr.fix(invalid_volume_pool, molecular_pools)
+
+        invalid_surface_pool = mr.Spheres(radius=1.)
+        invalid_surface_pool.R1_surface[water] = 1.
+        @test_throws ArgumentError mr.fix(invalid_surface_pool, molecular_pools)
+
+        invalid_collision_pool = mr.Spheres(radius=1.)
+        invalid_collision_pool.relaxation[membrane] = 1.
+        @test_throws ArgumentError mr.fix(invalid_collision_pool, molecular_pools)
     end
 
     @testset "Inside sampling weights overlapping volume densities" begin

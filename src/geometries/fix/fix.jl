@@ -18,51 +18,64 @@ import ..Internal.Properties: GeometryTupleProperties, GeometryVectorProperties
 import ..Internal: FixedGeometry
 import ..Internal.Susceptibility: LiminalSusceptibility
 import ..Internal: contains_repeat
+import ....MolecularPoolsConfig: MolecularPools, FixedMolecularPools, fix_pools
 import .FixBaseGeometry: fix_base_geometry, annuli_size_scale
 import .FixTransformations: fix_transformations
-import .FixProperties: fix_properties, _zero_volume, _zero_surface
+import .FixProperties: fix_properties, _zero_volume, _zero_surface, pool_vector_properties, _pool_family
 import ..Internal.Properties: geometry_id_properties
 import .FixSusceptibility: fix_susceptibility
 
+_fixed_pools(pools::FixedMolecularPools) = pools
+_fixed_pools(pools::MolecularPools) = fix_pools(pools)
+
 function fix(
-    geometry::FixedGeometry;
+    geometry::FixedGeometry,
+    molecular_pools::Union{MolecularPools, FixedMolecularPools}=MolecularPools();
     permeability=0.,
     dwell_time=0.,
     surface_relaxation=0.,
-    density=0.,
+    density=nothing,
     debug=false,
 )
     debug isa Bool || throw(ArgumentError("debug must be a Bool"))
     debug && throw(ArgumentError(
         "cannot enable debug for an already fixed geometry; pass the original geometry to fix instead",
     ))
-    (permeability == 0. && dwell_time == 0. && surface_relaxation == 0. && density == 0.) ||
+    (permeability == 0. && dwell_time == 0. && surface_relaxation == 0. &&
+     (isnothing(density) || density == 0.)) ||
         throw(ArgumentError("cannot apply fix keywords to an already fixed geometry"))
     geometry
 end
 
-function _merge_vector_properties(fixed, field_name::Symbol)
+function _merge_vector_properties(fixed, field_name::Symbol, category::Symbol)
     first_properties = getproperty(first(fixed), field_name)
     fields = propertynames(first_properties)
     NamedTuple{fields}(
         Tuple(
-            GeometryVectorProperties([
+            pool_vector_properties([
                 getproperty(getproperty(geometry, field_name), field)
                 for geometry in fixed
-            ])
+            ], first(fixed).molecular_pools,
+                _pool_family(field, category))
             for field in fields
         ),
     )
 end
 
-function fix(collection::LiminalGeometry; debug=false, kwargs...)
+function fix(
+    collection::LiminalGeometry,
+    molecular_pools::Union{MolecularPools, FixedMolecularPools}=MolecularPools();
+    debug=false,
+    kwargs...,
+)
+    fixed_pools = _fixed_pools(molecular_pools)
     debug isa Bool || throw(ArgumentError("debug must be a Bool"))
     debug && any(geometry isa FixedGeometry for (_, geometry) in collection.geometries) &&
         throw(ArgumentError(
             "cannot enable debug for an already fixed geometry in LiminalGeometry; pass the original geometry to fix instead",
         ))
     fixed = [
-        geometry isa FixedGeometry ? geometry : fix(geometry; debug, kwargs...)
+        geometry isa FixedGeometry ? geometry : fix(geometry, fixed_pools; debug, kwargs...)
         for (_, geometry) in collection.geometries
     ]
     for geometry in fixed
@@ -81,38 +94,45 @@ function fix(collection::LiminalGeometry; debug=false, kwargs...)
         tortuosity_strength=collection.tortuosity_strength,
     )
     physical_geometry = simplify(physical_geometry)
-    volume = _merge_vector_properties(fixed, :volume)
-    surface = _merge_vector_properties(fixed, :surface)
+    volume = _merge_vector_properties(fixed, :volume, :inside)
+    surface = _merge_vector_properties(fixed, :surface, :surface)
     susceptibility = LiminalSusceptibility(Tuple(geometry.susceptibility for geometry in fixed))
-    FixedGeometry{typeof(physical_geometry), typeof(volume), typeof(surface), typeof(susceptibility)}(
+    FixedGeometry{typeof(physical_geometry), typeof(volume), typeof(surface), typeof(susceptibility), typeof(fixed_pools)}(
         physical_geometry,
         volume,
         surface,
         susceptibility,
+        fixed_pools,
     )
 end
 
-function fix(group::BendyCylinder; kwargs...)
-    fix(Mesh(group); kwargs...)
+function fix(group::BendyCylinder, molecular_pools::Union{MolecularPools, FixedMolecularPools}=MolecularPools(); kwargs...)
+    fix(Mesh(group), molecular_pools; kwargs...)
 end
 
-fix(obstruction::IndexedObstruction; kwargs...) = fix(ObstructionGroup(obstruction.data, obstruction.index:obstruction.index); kwargs...)
+fix(
+    obstruction::IndexedObstruction,
+    molecular_pools::Union{MolecularPools, FixedMolecularPools}=MolecularPools();
+    kwargs...,
+) = fix(ObstructionGroup(obstruction.data, obstruction.index:obstruction.index), molecular_pools; kwargs...)
 
 function fix(
-    group::ObstructionGroup;
+    group::ObstructionGroup,
+    molecular_pools::Union{MolecularPools, FixedMolecularPools}=MolecularPools();
     permeability=0.,
     dwell_time=0.,
     surface_relaxation=0.,
-    density=0.,
+    density=nothing,
     debug=false,
 )
+    molecular_pools = _fixed_pools(molecular_pools)
     debug isa Bool || throw(ArgumentError("debug must be a Bool"))
     source_geometry_ids = [geometry_id(group[index]) for index in 1:length(group)]
     if group.indices != collect(1:group.data.n_obstructions)
         group = materialize(group)
     end
     if isempty(group)
-        return fix(ObstructionGroup[]; permeability, dwell_time, surface_relaxation, density, debug)
+        return fix(ObstructionGroup[], molecular_pools; permeability, dwell_time, surface_relaxation, density, debug)
     end
     base_geometry = fix_base_geometry(group)
     physical_geometry = fix_transformations(group, base_geometry; debug)
@@ -128,7 +148,8 @@ function fix(
     end
     physical_geometry = simplify(physical_geometry)
     properties = fix_properties(
-        group;
+        group,
+        molecular_pools;
         geometry_ids=source_geometry_ids,
         permeability,
         dwell_time,
@@ -136,11 +157,12 @@ function fix(
         density,
     )
     susceptibility = fix_susceptibility(group)
-    FixedGeometry{typeof(physical_geometry), typeof(properties.volume), typeof(properties.surface), typeof(susceptibility)}(
+    FixedGeometry{typeof(physical_geometry), typeof(properties.volume), typeof(properties.surface), typeof(susceptibility), typeof(molecular_pools)}(
         physical_geometry,
         properties.volume,
         properties.surface,
         susceptibility,
+        molecular_pools,
     )
 end
 
@@ -156,29 +178,33 @@ function _merge_properties(fixed, field_name::Symbol)
 end
 
 function fix(
-    geometries::AbstractVector;
+    geometries::AbstractVector,
+    molecular_pools::Union{MolecularPools, FixedMolecularPools}=MolecularPools();
     permeability=0.,
     dwell_time=0.,
     surface_relaxation=0.,
-    density=0.,
+    density=nothing,
     debug=false,
 )
+    molecular_pools = _fixed_pools(molecular_pools)
     debug isa Bool || throw(ArgumentError("debug must be a Bool"))
     if isempty(geometries)
-        volume = _zero_volume()
-        surface = _zero_surface(; permeability, dwell_time, surface_relaxation, density)
+        volume = _zero_volume(molecular_pools)
+        surface = _zero_surface(molecular_pools; permeability, dwell_time, surface_relaxation, density)
         surface = merge(surface, (geometry_id=geometry_id_properties(Tuple{UInt, Int}[]),))
-        return FixedGeometry{typeof(GeometryTuple{3}(())), typeof(volume), typeof(surface), Tuple{}}(
+        return FixedGeometry{typeof(GeometryTuple{3}(())), typeof(volume), typeof(surface), Tuple{}, typeof(molecular_pools)}(
             GeometryTuple{3}(()),
             volume,
             surface,
             (),
+            molecular_pools,
         )
     end
 
     fixed = [
         fix(
-            geometry;
+            geometry,
+            molecular_pools;
             permeability,
             dwell_time,
             surface_relaxation,
@@ -197,14 +223,19 @@ function fix(
     volume = _merge_properties(fixed, :volume)
     surface = _merge_properties(fixed, :surface)
     susceptibility = fix_susceptibility(geometries)
-    FixedGeometry{typeof(physical_geometry), typeof(volume), typeof(surface), typeof(susceptibility)}(
+    FixedGeometry{typeof(physical_geometry), typeof(volume), typeof(surface), typeof(susceptibility), typeof(molecular_pools)}(
         physical_geometry,
         volume,
         surface,
         susceptibility,
+        molecular_pools,
     )
 end
 
-fix(geometry::Tuple; kwargs...) = fix(collect(geometry); kwargs...)
+fix(
+    geometry::Tuple,
+    molecular_pools::Union{MolecularPools, FixedMolecularPools}=MolecularPools();
+    kwargs...,
+) = fix(collect(geometry), molecular_pools; kwargs...)
 
 end

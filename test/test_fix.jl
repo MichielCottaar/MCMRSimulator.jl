@@ -146,8 +146,10 @@ const fix = mr.Geometries.Fix.fix
         R1_surface=5.0,
         permeability_surface=[6.0, 7.0],
     )
+    default_molecular_pools = mr.MolecularPoolsConfig.fix_pools(mr.MolecularPools())
     cylinder_properties = FixProperties.fix_properties(
-        cylinders;
+        cylinders,
+        default_molecular_pools;
         dwell_time=8.0,
         surface_relaxation=9.0,
         density=10.0,
@@ -160,7 +162,9 @@ const fix = mr.Geometries.Fix.fix
     @test get_value(cylinder_properties.surface.surface_relaxation, (1,)) == (9.0, ())
     @test get_value(cylinder_properties.surface.density, (1,)) == (10.0, ())
 
-    wall_properties = FixProperties.fix_properties(mr.Walls(position=0.0, R1_surface=2.0))
+    wall_properties = FixProperties.fix_properties(
+        mr.Walls(position=0.0, R1_surface=2.0), default_molecular_pools,
+    )
     @test get_value(wall_properties.volume.R1, (1,)) == (0.0, ())
     @test get_value(wall_properties.surface.R1, (1,)) == (2.0, ())
 
@@ -171,7 +175,7 @@ const fix = mr.Geometries.Fix.fix
         R1_outer_volume=2.0,
         permeability_inner_surface=3.0,
         permeability_outer_surface=4.0,
-    ))
+    ), default_molecular_pools)
     @test annulus_properties.volume.R1 isa Properties.GeometryTupleProperties
     @test get_value(annulus_properties.volume.R1, (1, 1)) == (-1.0, (1,))
     @test get_value(annulus_properties.volume.R1, (2, 1)) == (2.0, (2,))

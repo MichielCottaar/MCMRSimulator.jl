@@ -2230,6 +2230,7 @@ end
         template = mr.fix(cylinder_geometry)
         fixed_cylinder = GI.FixedGeometry(
             cylinder, template.volume, template.surface, template.susceptibility,
+            template.molecular_pools,
         )
         side_detection = GI.detect_intersection(
             fixed_cylinder, SVector(0., 0., 1.), SVector(2., 0., 1.),
@@ -2427,6 +2428,7 @@ end
                 ),
                 Properties.GeometryLeafProperties(0.),
                 nothing,
+                mr.MolecularPoolsConfig.fix_pools(mr.MolecularPools()),
             )
             Random.seed!(4567)
             fixed_mesh_positions, fixed_mesh_indices = GI.inside_sampling(mesh_fixed, 1000.)

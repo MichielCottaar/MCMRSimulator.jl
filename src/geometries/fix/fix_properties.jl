@@ -3,12 +3,19 @@ module FixProperties
 import ...User.Obstructions: Walls, Cylinders, Spheres, FiniteCylinders, Annuli, Mesh, isglobal
 import ...User.Obstructions.ObstructionGroups: geometry_id
 import ...User.SplitMesh: components
-import ...Internal.Properties: GeometryLeafProperties, GeometryVectorProperties, GeometryTupleProperties, geometry_id_properties
+import ...Internal.Properties: GeometryProperties, GeometryLeafProperties, GeometryVectorProperties, GeometryTupleProperties, GeometryPoolProperties, geometry_id_properties
+import ....MolecularPoolsConfig: FixedMolecularPools, FixedFreePool, FixedBoundPool
+import ...User.Obstructions.Fields: value_for_pool
+import StaticArrays: SVector
 
 const _volume_factor_fields = (:relative_diffusivity, :volume_density)
-const _volume_fields = (:R1, :R2, :off_resonance, _volume_factor_fields...)
+const _volume_fields = (:R1, :R2, :off_resonance, _volume_factor_fields..., :free_exchange)
 _volume_default(field::Symbol) = field in _volume_factor_fields ? 1. : 0.
-const _surface_fields = (:R1, :R2, :off_resonance, :permeability, :dwell_time, :surface_relaxation, :density)
+const _surface_fields = (
+    :R1, :R2, :off_resonance, :permeability, :surface_relaxation,
+    :dwell_time, :dwell_time_from_free, :dwell_time_from_bound,
+    :density, :bound_exchange,
+)
 const _surface_fields_with_geometry_id = (_surface_fields..., :geometry_id)
 
 _source_geometry_ids(group) = [geometry_id(group[index]) for index in 1:length(group)]
@@ -22,20 +29,36 @@ function validate_volume_factor(name::Symbol, value)
     value
 end
 
-function _property_values(group, field_name::Symbol, category::Symbol, default::Float64)
+function _property_values(group, field_name::Symbol, category::Symbol, default::Float64;
+                          pool=nothing, pool_pair=nothing)
     user_field_name = field_name === :surface_relaxation ? :relaxation : field_name
     field_value = getproperty(group, Symbol(user_field_name, "_", category))
-    validate_volume_factor(field_name, field_value.value)
 
-    if isglobal(field_value)
-        value = isnothing(field_value.value) ? default : field_value.value
+    value = if !isnothing(pool_pair)
+        value_for_pool(field_value, pool_pair)
+    elseif !isnothing(pool) && field_value.field.pool_specific
+        value_for_pool(field_value, pool)
+    else
+        field_value.value
+    end
+    validate_volume_factor(user_field_name, value)
+
+    if isglobal(field_value, value)
+        value = isnothing(value) ? default : value
         return Float64(value)
     end
 
-    values = [
-        Float64(isnothing(value) ? default : value)
-        for value in field_value.value
-    ]
+    values = map(eachindex(value)) do index
+        resolved = if !isnothing(pool_pair)
+            value_for_pool(field_value, pool_pair; obstruction_index=index)
+        elseif !isnothing(pool) && field_value.field.pool_specific
+            value_for_pool(field_value, pool; obstruction_index=index)
+        else
+            field_value[index]
+        end
+        Float64(isnothing(resolved) ? default : resolved)
+    end
+    validate_volume_factor(user_field_name, values)
     values
 end
 
@@ -48,8 +71,9 @@ function _property_node(values::Vector{Float64})
     GeometryVectorProperties(values)
 end
 
-function _property_node(group, field_name::Symbol, category::Symbol, default::Float64, indices=nothing)
-    values = _property_values(group, field_name, category, default)
+function _property_node(group, field_name::Symbol, category::Symbol, default::Float64, indices=nothing;
+                        pool=nothing, pool_pair=nothing)
+    values = _property_values(group, field_name, category, default; pool, pool_pair)
     if !isnothing(indices)
         values = values isa Float64 ? fill(values, length(group)) : values
         values = values[indices]
@@ -57,89 +81,291 @@ function _property_node(group, field_name::Symbol, category::Symbol, default::Fl
     _property_node(values)
 end
 
-function _volume_properties(group, category::Symbol)
-    values = map(_volume_fields) do field_name
-        _property_node(group, field_name, category, _volume_default(field_name))
-    end
-    NamedTuple{_volume_fields}(Tuple(values))
+function _same_property_tree(a::GeometryLeafProperties, b::GeometryLeafProperties)
+    isequal(a.value, b.value)
+end
+function _same_property_tree(a::GeometryVectorProperties, b::GeometryVectorProperties)
+    length(a.properties) == length(b.properties) &&
+        all(_same_property_tree(x, y) for (x, y) in zip(a.properties, b.properties))
+end
+function _same_property_tree(a::GeometryTupleProperties, b::GeometryTupleProperties)
+    length(a.properties) == length(b.properties) &&
+        all(_same_property_tree(x, y) for (x, y) in zip(a.properties, b.properties))
+end
+function _same_property_tree(a::GeometryPoolProperties, b::GeometryPoolProperties)
+    length(a.properties) == length(b.properties) &&
+        all(_same_property_tree(x, y) for (x, y) in zip(a.properties, b.properties))
+end
+_same_property_tree(::GeometryProperties, ::GeometryProperties) = false
+
+function _pool_tree(pools, make_child, default_child)
+    isempty(pools) && return default_child()
+    children = Tuple(make_child(pool) for pool in pools)
+    all(child -> _same_property_tree(first(children), child), Base.tail(children)) ?
+        first(children) : GeometryPoolProperties(children)
 end
 
-function _volume_properties(group, category::Symbol, indices)
-    values = map(_volume_fields) do field_name
-        _property_node(group, field_name, category, _volume_default(field_name), indices)
+function _select_pool_tree(tree::GeometryPoolProperties, pool)
+    _select_pool_tree(tree.properties[pool_index(pool)], pool)
+end
+_select_pool_tree(tree::GeometryVectorProperties, pool) = GeometryVectorProperties([
+    _select_pool_tree(child, pool) for child in tree.properties
+])
+_select_pool_tree(tree::GeometryTupleProperties, pool) = GeometryTupleProperties(Tuple(
+    _select_pool_tree(child, pool) for child in tree.properties
+))
+_select_pool_tree(tree::GeometryProperties, pool) = tree
+
+function _pool_family(field_name::Symbol, category::Symbol)
+    field_name === :geometry_id && return nothing
+    if category in (:inside, :inner_volume, :outer_volume)
+        return :free
     end
-    NamedTuple{_volume_fields}(Tuple(values))
+    field_name in (:R1, :R2, :off_resonance, :density, :bound_exchange,
+                   :dwell_time_from_bound) && return :bound
+    field_name in (:permeability, :surface_relaxation,
+                   :free_exchange, :dwell_time_from_free) && return :free
+    nothing
+end
+
+function pool_vector_properties(children, pools::FixedMolecularPools, family)
+    family === nothing && return GeometryVectorProperties(children)
+    family_pools = getproperty(pools, family)
+    isempty(family_pools) && return GeometryVectorProperties(children)
+    _pool_tree(
+        family_pools,
+        pool -> GeometryVectorProperties([_select_pool_tree(child, pool) for child in children]),
+        () -> GeometryVectorProperties(children),
+    )
+end
+
+function _vectorize_property_trees(trees::Tuple)
+    isempty(trees) && return GeometryLeafProperties(SVector{0, Float64}())
+    if all(tree -> tree isa GeometryLeafProperties, trees)
+        return GeometryLeafProperties(SVector{length(trees), Float64}(Tuple(tree.value for tree in trees)))
+    elseif all(tree -> tree isa GeometryVectorProperties, trees)
+        n = length(first(trees).properties)
+        if iszero(n)
+            value_type = SVector{length(trees), Float64}
+            child_type = GeometryLeafProperties{value_type}
+            return GeometryVectorProperties{value_type, child_type}(child_type[])
+        end
+        return GeometryVectorProperties([
+            _vectorize_property_trees(Tuple(tree.properties[i] for tree in trees))
+            for i in 1:n
+        ])
+    elseif all(tree -> tree isa GeometryTupleProperties, trees)
+        n = length(first(trees).properties)
+        return GeometryTupleProperties(Tuple(
+            _vectorize_property_trees(Tuple(tree.properties[i] for tree in trees))
+            for i in 1:n
+        ))
+    end
+    throw(ArgumentError("pool-pair property trees must have matching geometry structure"))
+end
+
+function _pair_property_tree(group, field_name::Symbol, category::Symbol, sources, destinations,
+                             default::Float64; indices=nothing, diagonal_zero=false)
+    source_trees = map(sources) do source
+        destination_trees = map(destinations) do destination
+            if diagonal_zero && source.name === destination.name
+                _property_node(0.)
+            else
+                _property_node(group, field_name, category, default, indices;
+                               pool_pair=(source, destination))
+            end
+        end
+        _vectorize_property_trees(Tuple(destination_trees))
+    end
+    _pool_tree(sources, source -> source_trees[pool_index(source)], () -> _vectorize_property_trees(Tuple(
+        _property_node(0.) for _ in destinations
+    )))
+end
+
+pool_index(::FixedFreePool{I}) where {I} = I
+pool_index(::FixedBoundPool{I}) where {I} = I
+
+function _validate_pool_reference(field_value, key, pools::FixedMolecularPools)
+    free_names = Set(pool.name for pool in pools.free)
+    bound_names = Set(pool.name for pool in pools.bound)
+    field_name = field_value.field.name
+    category = field_value.category
+    volume_category = !isnothing(category) && occursin("volume", String(category)) || category === :inside
+
+    valid = if field_name === :free_exchange
+        key isa Tuple && length(key) == 2 && all(in(free_names), key)
+    elseif field_name === :bound_exchange
+        key isa Tuple && length(key) == 2 && all(in(bound_names), key)
+    elseif field_name === :dwell_time
+        key isa Tuple && length(key) == 2 &&
+            ((key[1] in free_names && key[2] in bound_names) ||
+             (key[2] in free_names && key[1] in bound_names))
+    elseif field_name in (:R1, :R2, :off_resonance)
+        key isa Symbol && (volume_category ? key in free_names : key in bound_names)
+    elseif field_name in (:relative_diffusivity, :volume_density) ||
+           (field_value.field.per_volume && !field_value.field.per_surface) || volume_category
+        key isa Symbol && key in free_names
+    elseif field_name === :density
+        key isa Symbol && key in bound_names
+    elseif field_name === :permeability
+        key isa Symbol && key in free_names
+    elseif field_name === :relaxation
+        key isa Symbol && key in free_names
+    else
+        key isa Symbol && (key in free_names || key in bound_names)
+    end
+    valid || throw(ArgumentError(
+        "Pool-specific key $key for geometry field $field_name does not refer to the required pools in `molecular_pools`",
+    ))
+    nothing
+end
+
+function validate_pool_references(group, pools::FixedMolecularPools)
+    seen = IdDict{Any, Nothing}()
+    for field_value in values(group.data.field_values)
+        field_value in keys(seen) && continue
+        seen[field_value] = nothing
+        field_value.field.pool_specific || continue
+        for key in keys(field_value.pool_values)
+            _validate_pool_reference(field_value, key, pools)
+        end
+    end
+    nothing
+end
+
+function _volume_properties(group, category::Symbol, pools::FixedMolecularPools; indices=nothing)
+    ordinary_fields = filter(!=(:free_exchange), _volume_fields)
+    values = map(ordinary_fields) do field_name
+        _pool_tree(
+            pools.free,
+            pool -> _property_node(
+                group, field_name, category, _volume_default(field_name), indices; pool,
+            ),
+            () -> _property_node(group, field_name, category, _volume_default(field_name), indices),
+        )
+    end
+    exchange = _pair_property_tree(
+        group, :free_exchange, category, pools.free, pools.free, 0.;
+        indices, diagonal_zero=true,
+    )
+    NamedTuple{_volume_fields}((values..., exchange))
 end
 
 function _surface_properties(
     group,
     category::Symbol,
+    pools::FixedMolecularPools,
     indices=nothing;
     geometry_ids=_source_geometry_ids(group),
     permeability=0.,
     dwell_time=0.,
     surface_relaxation=0.,
-    density=0.,
+    density=nothing,
 )
     defaults = (
-        R1 = Float64(0.),
-        R2 = Float64(0.),
-        off_resonance = Float64(0.),
+        R1 = 0., R2 = 0., off_resonance = 0.,
         permeability = Float64(permeability),
         dwell_time = Float64(dwell_time),
         surface_relaxation = Float64(surface_relaxation),
-        density = Float64(density),
     )
-    values = map(_surface_fields) do field_name
-        _property_node(group, field_name, category, getproperty(defaults, field_name), indices)
+
+    free_fields = (:permeability, :surface_relaxation)
+    free_values = map(free_fields) do field_name
+        _pool_tree(
+            pools.free,
+            pool -> _property_node(group, field_name, category, getproperty(defaults, field_name), indices; pool),
+            () -> _property_node(group, field_name, category, getproperty(defaults, field_name), indices),
+        )
     end
+    bound_fields = (:R1, :R2, :off_resonance, :density)
+    base_bound_fields = bound_fields
+    bound_values = map(zip(bound_fields, base_bound_fields)) do (field_name, base_field)
+        _pool_tree(
+            pools.bound,
+            pool -> _property_node(
+                group, base_field, category,
+                base_field === :density ? (isnothing(density) ? pool.density : Float64(density)) : getproperty(defaults, base_field),
+                indices; pool,
+            ),
+            () -> _property_node(
+                group, base_field, category,
+                base_field === :density ? (isnothing(density) ? 0. : Float64(density)) : getproperty(defaults, base_field),
+                indices,
+            ),
+        )
+    end
+    dwell_time_from_free = _pair_property_tree(
+        group, :dwell_time, category, pools.free, pools.bound, Float64(dwell_time); indices,
+    )
+    dwell_time_from_bound = _pair_property_tree(
+        group, :dwell_time, category, pools.bound, pools.free, Float64(dwell_time); indices,
+    )
+    bound_exchange = _pair_property_tree(
+        group, :bound_exchange, category, pools.bound, pools.bound, 0.;
+        indices, diagonal_zero=true,
+    )
+    legacy_dwell_time = _property_node(group, :dwell_time, category, Float64(dwell_time), indices)
     selected_ids = isnothing(indices) ? geometry_ids : geometry_ids[indices]
     merge(
-        NamedTuple{_surface_fields}(Tuple(values)),
+        NamedTuple{_surface_fields}((
+            bound_values[1], bound_values[2], bound_values[3], free_values[1], free_values[2],
+            legacy_dwell_time, dwell_time_from_free, dwell_time_from_bound,
+            bound_values[4], bound_exchange,
+        )),
         (geometry_id=geometry_id_properties(selected_ids),),
     )
 end
 
-function _zero_volume()
+function _zero_volume(pools::FixedMolecularPools)
     (
         R1 = GeometryLeafProperties(0.0),
         R2 = GeometryLeafProperties(0.0),
         off_resonance = GeometryLeafProperties(0.0),
         relative_diffusivity = GeometryLeafProperties(1.0),
         volume_density = GeometryLeafProperties(1.0),
+        free_exchange = GeometryLeafProperties(SVector{length(pools.free), Float64}(ntuple(_ -> 0., length(pools.free)))),
     )
 end
 
 function _zero_surface(
-    ; permeability=0.,
+    pools::FixedMolecularPools;
+    permeability=0.,
     dwell_time=0.,
     surface_relaxation=0.,
-    density=0.,
-)
+    density=nothing,
+    )
     (
         R1 = GeometryLeafProperties(0.0),
         R2 = GeometryLeafProperties(0.0),
         off_resonance = GeometryLeafProperties(0.0),
         permeability = GeometryLeafProperties(Float64(permeability)),
-        dwell_time = GeometryLeafProperties(Float64(dwell_time)),
         surface_relaxation = GeometryLeafProperties(Float64(surface_relaxation)),
-        density = GeometryLeafProperties(Float64(density)),
+        dwell_time = GeometryLeafProperties(Float64(dwell_time)),
+        dwell_time_from_free = GeometryLeafProperties(SVector{length(pools.bound), Float64}(ntuple(_ -> Float64(dwell_time), length(pools.bound)))),
+        dwell_time_from_bound = GeometryLeafProperties(SVector{length(pools.free), Float64}(ntuple(_ -> Float64(dwell_time), length(pools.free)))),
+        density = _pool_tree(pools.bound,
+            pool -> GeometryLeafProperties(isnothing(density) ? pool.density : Float64(density)),
+            () -> GeometryLeafProperties(isnothing(density) ? 0. : Float64(density))),
+        bound_exchange = GeometryLeafProperties(SVector{length(pools.bound), Float64}(ntuple(_ -> 0., length(pools.bound)))),
     )
 end
 
 function fix_properties(
-    group::Union{Cylinders, Spheres};
+    group::Union{Cylinders, Spheres},
+    molecular_pools::FixedMolecularPools;
     geometry_ids=_source_geometry_ids(group),
     permeability=0.,
     dwell_time=0.,
     surface_relaxation=0.,
-    density=0.,
+    density=nothing,
 )
+    validate_pool_references(group, molecular_pools)
     (
-        volume = _volume_properties(group, :inside),
+        volume = _volume_properties(group, :inside, molecular_pools),
         surface = _surface_properties(
             group,
-            :surface;
+            :surface,
+            molecular_pools;
             geometry_ids,
             permeability,
             dwell_time,
@@ -150,18 +376,21 @@ function fix_properties(
 end
 
 function fix_properties(
-    group::Mesh;
+    group::Mesh,
+    molecular_pools::FixedMolecularPools;
     geometry_ids=_source_geometry_ids(group),
     permeability=0.,
     dwell_time=0.,
     surface_relaxation=0.,
-    density=0.,
+    density=nothing,
 )
+    validate_pool_references(group, molecular_pools)
     triangle_components = components(group)
     component_surface_properties = [
         _surface_properties(
             group,
             :surface,
+            molecular_pools,
             findall(==(component), triangle_components);
             geometry_ids,
             permeability,
@@ -172,26 +401,28 @@ function fix_properties(
         for component in unique(triangle_components)
     ]
     surface = NamedTuple{_surface_fields_with_geometry_id}(Tuple(
-        GeometryVectorProperties([
+        pool_vector_properties([
             getproperty(component_properties, field)
             for component_properties in component_surface_properties
-        ])
+        ], molecular_pools, _pool_family(field, :surface))
         for field in _surface_fields_with_geometry_id
     ))
     (
-        volume = _volume_properties(group, :inside),
+        volume = _volume_properties(group, :inside, molecular_pools),
         surface,
     )
 end
 
 function fix_properties(
-    group::FiniteCylinders;
+    group::FiniteCylinders,
+    molecular_pools::FixedMolecularPools;
     geometry_ids=_source_geometry_ids(group),
     permeability=0.,
     dwell_time=0.,
     surface_relaxation=0.,
-    density=0.,
+    density=nothing,
 )
+    validate_pool_references(group, molecular_pools)
     use_spherical_endpoint = isglobal(group.use_spherical_endpoint) ?
         fill(group.use_spherical_endpoint.value, length(group)) :
         group.use_spherical_endpoint.value
@@ -200,15 +431,15 @@ function fix_properties(
         fill(group.connected_to.value, length(group)) :
         group.connected_to.value
     cylinder_indices = findall(connected_to .!= 0)
-    endpoint_volume = _volume_properties(group, :inside, endpoint_indices)
-    cylinder_volume = _volume_properties(group, :inside, cylinder_indices)
+    endpoint_volume = _volume_properties(group, :inside, molecular_pools; indices=endpoint_indices)
+    cylinder_volume = _volume_properties(group, :inside, molecular_pools; indices=cylinder_indices)
     endpoint_surface = _surface_properties(
-        group, :surface, endpoint_indices;
+        group, :surface, molecular_pools, endpoint_indices;
         geometry_ids,
         permeability, dwell_time, surface_relaxation, density,
     )
     cylinder_surface = _surface_properties(
-        group, :surface, cylinder_indices;
+        group, :surface, molecular_pools, cylinder_indices;
         geometry_ids,
         permeability, dwell_time, surface_relaxation, density,
     )
@@ -228,18 +459,21 @@ function fix_properties(
 end
 
 function fix_properties(
-    group::Walls;
+    group::Walls,
+    molecular_pools::FixedMolecularPools;
     geometry_ids=_source_geometry_ids(group),
     permeability=0.,
     dwell_time=0.,
     surface_relaxation=0.,
-    density=0.,
+    density=nothing,
 )
+    validate_pool_references(group, molecular_pools)
     (
-        volume = _zero_volume(),
+        volume = _zero_volume(molecular_pools),
         surface = _surface_properties(
             group,
-            :surface;
+            :surface,
+            molecular_pools;
             geometry_ids,
             permeability,
             dwell_time,
@@ -261,36 +495,66 @@ function _inner_volume_factor(inner, outer, field::Symbol)
     correction
 end
 
+function _subtract_property_trees(a::GeometryLeafProperties, b::GeometryLeafProperties)
+    GeometryLeafProperties(a.value - b.value)
+end
+function _subtract_property_trees(a::GeometryVectorProperties, b::GeometryVectorProperties)
+    GeometryVectorProperties([
+        _subtract_property_trees(x, y) for (x, y) in zip(a.properties, b.properties)
+    ])
+end
+function _subtract_property_trees(a::GeometryTupleProperties, b::GeometryTupleProperties)
+    GeometryTupleProperties(Tuple(
+        _subtract_property_trees(x, y) for (x, y) in zip(a.properties, b.properties)
+    ))
+end
+
+function _annulus_volume_property(group, field::Symbol, pools::FixedMolecularPools)
+    if field === :free_exchange
+        inner = _pair_property_tree(group, field, :inner_volume, pools.free, pools.free, 0.; diagonal_zero=true)
+        outer = _pair_property_tree(group, field, :outer_volume, pools.free, pools.free, 0.; diagonal_zero=true)
+        return _pool_tree(pools.free, pool -> begin
+            inner_tree = _select_pool_tree(inner, pool)
+            outer_tree = _select_pool_tree(outer, pool)
+            GeometryTupleProperties((_subtract_property_trees(inner_tree, outer_tree), outer_tree))
+        end, () -> GeometryTupleProperties((inner, outer)))
+    end
+
+    _pool_tree(pools.free, pool -> begin
+        inner = _property_values(group, field, :inner_volume, _volume_default(field); pool)
+        outer = _property_values(group, field, :outer_volume, _volume_default(field); pool)
+        correction = field in _volume_factor_fields ?
+            _inner_volume_factor.(inner, outer, field) : inner .- outer
+        GeometryTupleProperties((_property_node(correction), _property_node(outer)))
+    end, () -> begin
+        inner = _property_values(group, field, :inner_volume, _volume_default(field))
+        outer = _property_values(group, field, :outer_volume, _volume_default(field))
+        correction = field in _volume_factor_fields ?
+            _inner_volume_factor.(inner, outer, field) : inner .- outer
+        GeometryTupleProperties((_property_node(correction), _property_node(outer)))
+    end)
+end
+
 function fix_properties(
-    group::Annuli;
+    group::Annuli,
+    molecular_pools::FixedMolecularPools;
     geometry_ids=_source_geometry_ids(group),
     permeability=0.,
     dwell_time=0.,
     surface_relaxation=0.,
-    density=0.,
+    density=nothing,
 )
-    inner_volume_values = NamedTuple{_volume_fields}(
-        Tuple(_property_values(group, field, :inner_volume, _volume_default(field)) for field in _volume_fields),
-    )
-    outer_volume_values = NamedTuple{_volume_fields}(
-        Tuple(_property_values(group, field, :outer_volume, _volume_default(field)) for field in _volume_fields),
-    )
+    validate_pool_references(group, molecular_pools)
     inner_volume = NamedTuple{_volume_fields}(
         Tuple(
-            _property_node(
-                field in _volume_factor_fields ?
-                    _inner_volume_factor.(getproperty(inner_volume_values, field), getproperty(outer_volume_values, field), field) :
-                    getproperty(inner_volume_values, field) .- getproperty(outer_volume_values, field),
-            )
+            _annulus_volume_property(group, field, molecular_pools)
             for field in _volume_fields
         ),
     )
-    outer_volume = NamedTuple{_volume_fields}(
-        Tuple(_property_node(getproperty(outer_volume_values, field)) for field in _volume_fields),
-    )
     inner_surface = _surface_properties(
         group,
-        :inner_surface;
+        :inner_surface,
+        molecular_pools;
         geometry_ids,
         permeability,
         dwell_time,
@@ -299,7 +563,8 @@ function fix_properties(
     )
     outer_surface = _surface_properties(
         group,
-        :outer_surface;
+        :outer_surface,
+        molecular_pools;
         geometry_ids,
         permeability,
         dwell_time,
@@ -307,10 +572,7 @@ function fix_properties(
         density,
     )
 
-    volume = NamedTuple{_volume_fields}(
-        Tuple(GeometryTupleProperties((getproperty(inner_volume, field), getproperty(outer_volume, field)))
-              for field in _volume_fields),
-    )
+    volume = inner_volume
     surface = NamedTuple{_surface_fields}(
         Tuple(GeometryTupleProperties((getproperty(inner_surface, field), getproperty(outer_surface, field)))
               for field in _surface_fields),

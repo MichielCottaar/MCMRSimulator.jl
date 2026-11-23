@@ -3,6 +3,7 @@
 import StaticArrays: SVector, SMatrix
 import LinearAlgebra: I, norm, ⋅
 import Bessels: besseli0x
+import ....MolecularPoolsConfig: FixedMolecularPools
 import ..BoundingBoxes: BoundingBox
 import .InternalBoundingBoxes: InternalBoundingBox
 import .InternalBoundingBoxes
@@ -38,11 +39,12 @@ export FixedGeometry, Intersection, flip, IsInside, collision_normal,
 The fixed representation of a user-defined geometry used by the simulation.
 It contains the geometry and all fixed state needed for geometry queries.
 """
-struct FixedGeometry{G <: PhysicalGeometry{3}, V, S, O}
+struct FixedGeometry{G <: PhysicalGeometry{3}, V, S, O, M <: FixedMolecularPools}
     geometry::G
     volume::V
     surface::S
     susceptibility::O
+    molecular_pools::M
 end
 
 """
