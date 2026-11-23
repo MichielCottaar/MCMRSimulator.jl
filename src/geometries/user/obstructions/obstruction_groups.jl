@@ -4,7 +4,7 @@ Defines `ObstructionGroupData`, `ObstructionGroup`, and `IndexedObstruction`.
 module ObstructionGroups
 
 import ..ObstructionTypes: ObstructionType, key_value_pairs
-import ..Fields: Field, FieldValue, isglobal, value_as_vector, set_pool_value!, value_for_pool
+import ..Fields: Field, FieldValue, isglobal, value_as_vector, set_pool_value!, value_for_pool, copy_pool_values!
 import ....Internal: all_geometry_ids
 
 struct ObstructionGroupData{N}
@@ -217,10 +217,9 @@ function materialize(group::ObstructionGroup)
         copied = isnothing(field_value.category) ?
             FieldValue(field_value.field, n_values, value) :
             FieldValue(field_value.field, n_values, field_value.category, value)
-        copied.pool_values = typeof(copied.pool_values)(
-            key => (pool_value isa AbstractVector && length(pool_value) == data.n_obstructions ?
-                    pool_value[group.indices] : deepcopy(pool_value))
-            for (key, pool_value) in field_value.pool_values
+        copy_pool_values!(copied, field_value; transform=pool_value ->
+            pool_value isa AbstractVector && length(pool_value) == data.n_obstructions ?
+                pool_value[group.indices] : deepcopy(pool_value)
         )
         field_values[name] = copied
         copied_values[field_value] = copied

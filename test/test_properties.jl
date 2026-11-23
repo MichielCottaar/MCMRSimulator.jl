@@ -187,6 +187,48 @@ import MCMRSimulator.Geometries.User.Obstructions.Fields: value_for_pool
         @test materialized_field.value == [1.]
     end
 
+    @testset "Shared pool-specific exchange values" begin
+        water = mr.FreePool(:water)
+        metabolite = mr.FreePool(:metabolite)
+        membrane = mr.BoundPool(:membrane)
+        protein = mr.BoundPool(:protein)
+
+        pools = mr.MolecularPools(
+            free=[water, metabolite],
+            bound=[membrane, protein],
+            free_exchange=0.5,
+        )
+        @test pools.free_exchange isa mr.MolecularPoolsConfig.PoolSpecificValues
+        @test pools.free_exchange[(water, metabolite)] == 0.5
+        pools.free_exchange[(water, metabolite)] = 2.
+        pools.free_exchange[(metabolite, water)] = 3.
+        pools.bound_exchange[(membrane, protein)] = 4.
+        pools.bound_exchange[(protein, membrane)] = 5.
+        @test pools.free_exchange[(water, metabolite)] == 3.
+        @test pools.bound_exchange[(membrane, protein)] == 5.
+
+        fixed = mr.MolecularPoolsConfig.fix_pools(pools)
+        @test fixed.free_exchange[1][2] == 3.
+        @test fixed.free_exchange[2][1] == 3.
+        @test fixed.free_exchange[1][1] == 0.
+        @test fixed.bound_exchange[1][2] == 5.
+        @test fixed.bound_exchange[2][1] == 5.
+
+        copied_store = mr.MolecularPools(
+            free=[water, metabolite],
+            free_exchange=pools.free_exchange,
+        )
+        @test mr.MolecularPoolsConfig.fix_pools(copied_store).free_exchange[1][2] == 3.
+
+        matrix_config = mr.MolecularPools(
+            free=[water, metabolite],
+            free_exchange=[0. 7.; 7. 0.],
+        )
+        fixed_matrix_config = mr.MolecularPoolsConfig.fix_pools(matrix_config)
+        @test fixed_matrix_config.free_exchange[1][2] == 7.
+        @test fixed_matrix_config.free_exchange[2][1] == 7.
+    end
+
     @testset "Inside sampling weights overlapping volume densities" begin
         geometry = fix(mr.Spheres(
             radius=1.,

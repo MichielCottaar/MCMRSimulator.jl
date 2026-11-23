@@ -10,7 +10,81 @@ module MolecularPoolsConfig
 import LinearAlgebra: diag
 
 export FreePool, BoundPool, MolecularPools, FixedFreePool, FixedBoundPool,
-    FixedMolecularPools, fix_pools
+    FixedMolecularPools, PoolSpecificValues, fix_pools
+
+const PoolKey = Union{Symbol, Tuple{Symbol, Symbol}}
+const PoolValue{T} = Union{Nothing, T, Vector{Union{Nothing, T}}}
+
+abstract type PoolKeyStyle end
+struct SinglePoolKey <: PoolKeyStyle end
+struct SymmetricPoolPairKey <: PoolKeyStyle end
+
+"""
+Mutable storage for a default value plus values keyed by named pools.
+
+`PoolSpecificValues{T, SinglePoolKey}` accepts a single pool name as a key;
+`PoolSpecificValues{T, SymmetricPoolPairKey}` accepts an unordered pair.
+"""
+mutable struct PoolSpecificValues{T, K <: PoolKeyStyle}
+    default::PoolValue{T}
+    overrides::Dict{PoolKey, PoolValue{T}}
+end
+
+function PoolSpecificValues{T, K}(default=nothing) where {T, K <: PoolKeyStyle}
+    PoolSpecificValues{T, K}(default, Dict{PoolKey, PoolValue{T}}())
+end
+
+function pool_name(pool::Symbol)
+    pool
+end
+pool_name(pool::AbstractString) = Symbol(pool)
+function pool_name(pool)
+    hasproperty(pool, :name) || throw(ArgumentError(
+        "pool keys must be named pool objects, Symbols, or Strings",
+    ))
+    name = getproperty(pool, :name)
+    name isa Symbol || throw(ArgumentError("pool names must be Symbols"))
+    name
+end
+
+normalize_pool_key(::Type{SinglePoolKey}, key) = key isa Tuple ? throw(ArgumentError(
+    "this pool value must be indexed by a single pool",
+)) : pool_name(key)
+
+function normalize_pool_key(::Type{SymmetricPoolPairKey}, key)
+    key isa Tuple && length(key) == 2 || throw(ArgumentError(
+        "this pool value must be indexed by a pair of pools",
+    ))
+    names = (pool_name(key[1]), pool_name(key[2]))
+    isless(String(names[1]), String(names[2])) ? names : reverse(names)
+end
+
+normalize_pool_key(::PoolSpecificValues{T, K}, key) where {T, K} = normalize_pool_key(K, key)
+
+function Base.getindex(values::PoolSpecificValues, key)
+    normalized_key = normalize_pool_key(values, key)
+    get(values.overrides, normalized_key, values.default)
+end
+
+function set_pool_value!(values::PoolSpecificValues, key, value)
+    normalized_key = normalize_pool_key(values, key)
+    values.overrides[normalized_key] = value
+    value
+end
+
+Base.setindex!(values::PoolSpecificValues, value, key) = set_pool_value!(values, key, value)
+
+pool_value(values::PoolSpecificValues, key) = values[key]
+pool_override(values::PoolSpecificValues, key) =
+    get(values.overrides, normalize_pool_key(values, key), nothing)
+
+function copy_pool_overrides!(destination::PoolSpecificValues, source::PoolSpecificValues; transform=identity)
+    empty!(destination.overrides)
+    for (key, value) in source.overrides
+        destination.overrides[key] = transform(value)
+    end
+    destination
+end
 
 """
     FreePool(name; diffusivity=nothing, density=1., R1=0., R2=0., off_resonance=0.)
@@ -75,20 +149,23 @@ end
 
 """
     MolecularPools(; free=[FreePool(:water)], bound=BoundPool[],
-        free_exchange=nothing, bound_exchange=nothing, free_bound_exchange=nothing,
+        free_exchange=0., bound_exchange=0., free_bound_exchange=nothing,
         permeability=0.)
 
-Mutable collection of named molecular pools. Exchange matrices contain the
-symmetric pair coefficients `kᵢⱼ`; rows and columns follow the corresponding
-pool order. The free-bound matrix has free pools in rows and bound pools in
-columns. `permeability` is a scalar broadcast to all free pools or one value per
-free pool.
+Mutable collection of named molecular pools. `free_exchange` and
+`bound_exchange` are pool-pair values with a scalar default (zero by default)
+and symmetric pair-specific overrides, set using `pools.free_exchange[(a, b)]`.
+For compatibility, square symmetric matrices can also be supplied at
+construction; rows and columns follow the corresponding pool order.
+`free_bound_exchange` is currently a matrix with free pools in rows and bound
+pools in columns. `permeability` is a scalar broadcast to all free pools or one
+value per free pool.
 """
 mutable struct MolecularPools
     free::Vector{FreePool}
     bound::Vector{BoundPool}
-    free_exchange::Matrix{Float64}
-    bound_exchange::Matrix{Float64}
+    free_exchange::PoolSpecificValues{Float64, SymmetricPoolPairKey}
+    bound_exchange::PoolSpecificValues{Float64, SymmetricPoolPairKey}
     free_bound_exchange::Matrix{Float64}
     permeability::Vector{Float64}
 end
@@ -115,8 +192,61 @@ function _exchange_matrix(value, nrow::Int, ncol::Int, name::AbstractString; sym
     matrix
 end
 
+function _exchange_values(value, pools::Vector{<:Union{FreePool, BoundPool}}, name::AbstractString)
+    if value isa PoolSpecificValues
+        value isa PoolSpecificValues{Float64, SymmetricPoolPairKey} || throw(ArgumentError(
+            "$name must use symmetric pool-pair values",
+        ))
+        _validate_exchange_coefficient(value.default, name)
+        foreach(coefficient -> _validate_exchange_coefficient(coefficient, name), Base.values(value.overrides))
+        return deepcopy(value)
+    elseif isnothing(value)
+        return PoolSpecificValues{Float64, SymmetricPoolPairKey}(0.)
+    elseif value isa Number
+        isfinite(value) && value >= 0 || throw(ArgumentError(
+            "$name default must be finite and nonnegative",
+        ))
+        return PoolSpecificValues{Float64, SymmetricPoolPairKey}(Float64(value))
+    end
+
+    matrix = _exchange_matrix(value, length(pools), length(pools), name; symmetric=true)
+    exchange_values = PoolSpecificValues{Float64, SymmetricPoolPairKey}(0.)
+    for i in eachindex(pools), j in (i + 1):length(pools)
+        exchange_values[(pools[i], pools[j])] = matrix[i, j]
+    end
+    exchange_values
+end
+
+function _validate_exchange_coefficient(value, name::AbstractString)
+    value isa Real && isfinite(value) && value >= 0 || throw(ArgumentError(
+        "$name coefficients must be finite, nonnegative scalar values",
+    ))
+    Float64(value)
+end
+
+function _exchange_matrix(values::PoolSpecificValues{Float64, SymmetricPoolPairKey}, pools, name::AbstractString)
+    names = Set(pool.name for pool in pools)
+    _validate_exchange_coefficient(values.default, name)
+    for (pair, value) in values.overrides
+        all(in(names), pair) || throw(ArgumentError(
+            "$name contains an exchange pair that is not present in the pool configuration: $pair",
+        ))
+        _validate_exchange_coefficient(value, name)
+        pair[1] == pair[2] && !iszero(value) && throw(ArgumentError(
+            "$name diagonal coefficients must be zero",
+        ))
+    end
+    matrix = zeros(Float64, length(pools), length(pools))
+    for i in eachindex(pools), j in (i + 1):length(pools)
+        coefficient = pool_value(values, (pools[i], pools[j]))
+        coefficient = _validate_exchange_coefficient(coefficient, name)
+        matrix[i, j] = matrix[j, i] = coefficient
+    end
+    matrix
+end
+
 function MolecularPools(; free=[FreePool(:water)], bound=BoundPool[],
-                        free_exchange=nothing, bound_exchange=nothing,
+                        free_exchange=0., bound_exchange=0.,
                         free_bound_exchange=nothing, permeability=0.)
     free_pools = FreePool[free...]
     bound_pools = BoundPool[bound...]
@@ -126,8 +256,8 @@ function MolecularPools(; free=[FreePool(:water)], bound=BoundPool[],
     ))
 
     nfree, nbound = length(free_pools), length(bound_pools)
-    kff = _exchange_matrix(free_exchange, nfree, nfree, "free_exchange"; symmetric=true)
-    kbb = _exchange_matrix(bound_exchange, nbound, nbound, "bound_exchange"; symmetric=true)
+    kff = _exchange_values(free_exchange, free_pools, "free_exchange")
+    kbb = _exchange_values(bound_exchange, bound_pools, "bound_exchange")
     kfb = _exchange_matrix(free_bound_exchange, nfree, nbound, "free_bound_exchange")
     permeabilities = permeability isa Number ? fill(Float64(permeability), nfree) : Float64.(permeability)
     length(permeabilities) == nfree || throw(ArgumentError(
@@ -177,8 +307,8 @@ function fix_pools(pools::MolecularPools; diffusivity=3.)
     foreach(_validate_pool, pools.free)
     foreach(_validate_pool, pools.bound)
     nfree, nbound = length(pools.free), length(pools.bound)
-    kff = _exchange_matrix(pools.free_exchange, nfree, nfree, "free_exchange"; symmetric=true)
-    kbb = _exchange_matrix(pools.bound_exchange, nbound, nbound, "bound_exchange"; symmetric=true)
+    kff = _exchange_matrix(pools.free_exchange, pools.free, "free_exchange")
+    kbb = _exchange_matrix(pools.bound_exchange, pools.bound, "bound_exchange")
     kfb = _exchange_matrix(pools.free_bound_exchange, nfree, nbound, "free_bound_exchange")
     length(pools.permeability) == nfree || throw(ArgumentError(
         "permeability must have one value per free pool ($nfree)",

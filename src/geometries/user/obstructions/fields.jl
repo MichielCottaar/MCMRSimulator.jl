@@ -5,6 +5,9 @@ module Fields
 
 import StaticArrays: SMatrix
 import .....Methods: get_rotation
+import .....MolecularPoolsConfig: PoolSpecificValues,
+    SinglePoolKey, SymmetricPoolPairKey, normalize_pool_key, pool_value,
+    pool_override, set_pool_value!, copy_pool_overrides!
 
 """
     Field{T}(name::Symbol[, description::String[, default_value::T]]; per_surface=false, per_volume=false, only_group=false, required=false)
@@ -32,9 +35,6 @@ struct Field{T}
 end
 
 description(f::Field) = f.description
-
-const PoolKey = Union{Symbol, Tuple{Symbol, Symbol}}
-const PoolValue{T} = Union{Nothing, T, Vector{Union{Nothing, T}}}
 
 """
     convert_value(T, value, required::Bool)
@@ -75,12 +75,11 @@ The current value is given by `value`.
 This has to be type `T` or a vector of type `T`.
 For a non-required field, it can also be nothing (or a vector containing nothings).
 """
-mutable struct FieldValue{T}
+mutable struct FieldValue{T, K}
     field :: Field
     n_obstructions :: Int
     category :: Union{Nothing, Symbol}
-    value :: PoolValue{T}
-    pool_values :: Dict{PoolKey, PoolValue{T}}
+    pool_data :: PoolSpecificValues{T, K}
     function FieldValue(field::Field{T}, n_obstructions, varargs...) where {T}
         if field.per_surface || field.per_volume
             (category, varargs...) = varargs
@@ -102,9 +101,18 @@ mutable struct FieldValue{T}
         if isnothing(value)
             value = field.default_value
         end
-        res = new{T}(field, n_obstructions, category, value, Dict{PoolKey, PoolValue{T}}())
+        key_style = field.name in pair_pool_fields ? SymmetricPoolPairKey : SinglePoolKey
+        pool_data = PoolSpecificValues{T, key_style}(value)
+        res = new{T, key_style}(field, n_obstructions, category, pool_data)
         return res
     end
+end
+
+function Base.getproperty(fv::FieldValue, name::Symbol)
+    pool_data = getfield(fv, :pool_data)
+    name === :value && return pool_data.default
+    name === :pool_values && return pool_data.overrides
+    getfield(fv, name)
 end
 
 value_as_vector(fv::FieldValue{T}) where {T} = fv.value isa Union{Nothing, T} ? fill(fv.value, fv.n_obstructions) : fv.value
@@ -117,7 +125,7 @@ description(fv::FieldValue{T}) where {T} = (
 )
 
 function Base.setproperty!(v::FieldValue{T}, s::Symbol, value) where {T}
-    if s == :value
+    if s === :value
         value = convert_value(T, value)
         if v.field.required && any(isnothing.(value))
             error("Cannot set nothing(s) to required $(v.field)")
@@ -128,36 +136,16 @@ function Base.setproperty!(v::FieldValue{T}, s::Symbol, value) where {T}
         if v.n_obstructions > 0 && ~isglobal(v, value) && length(value) != v.n_obstructions
             error("Expected one value for each of the $(v.n_obstructions) obstructions to $(v.field), not $(length(value)) values.")
         end
+        getfield(v, :pool_data).default = value
+        return value
+    elseif s === :pool_values
+        throw(ArgumentError("pool_values is managed through pool-specific indexing"))
+    else
+        setfield!(v, s, value)
     end
-    setfield!(v, s, value)
 end
 
 const pair_pool_fields = (:dwell_time, :free_exchange, :bound_exchange)
-
-_pool_name(pool::Symbol) = pool
-_pool_name(pool::AbstractString) = Symbol(pool)
-function _pool_name(pool)
-    hasproperty(pool, :name) || throw(ArgumentError(
-        "pool keys must be named pool objects, Symbols, or Strings",
-    ))
-    name = getproperty(pool, :name)
-    name isa Symbol || throw(ArgumentError("pool names must be Symbols"))
-    name
-end
-
-function _pool_key(fv::FieldValue, key)
-    if fv.field.name in pair_pool_fields
-        key isa Tuple && length(key) == 2 || throw(ArgumentError(
-            "$(fv.field.name) must be indexed by a pair of pools",
-        ))
-        names = (_pool_name(key[1]), _pool_name(key[2]))
-        return isless(String(names[1]), String(names[2])) ? names : reverse(names)
-    end
-    key isa Tuple && throw(ArgumentError(
-        "$(fv.field.name) must be indexed by a single pool",
-    ))
-    _pool_name(key)
-end
 
 function _validated_value(fv::FieldValue{T}, value) where {T}
     value = convert_value(T, value)
@@ -179,18 +167,16 @@ end
 
 "Set a value for one pool or a (symmetric) pair of pools, retaining the default for other pools."
 function Base.setindex!(fv::FieldValue, value, pool_key)
-    key = _pool_key(fv, pool_key)
-    fv.pool_values[key] = _validated_value(fv, value)
+    set_pool_value!(getfield(fv, :pool_data), pool_key, _validated_value(fv, value))
     value
 end
 
 "Return the pool-specific value, falling back to the geometry-wide value."
 function value_for_pool(fv::FieldValue, pool_key; obstruction_index=nothing)
-    key = _pool_key(fv, pool_key)
-    value = get(fv.pool_values, key, fv.value)
+    value = pool_value(getfield(fv, :pool_data), pool_key)
     if !isnothing(obstruction_index) && value isa AbstractVector
-        pool_value = value[obstruction_index]
-        return isnothing(pool_value) ? fv[obstruction_index] : pool_value
+        specific_value = value[obstruction_index]
+        return isnothing(specific_value) ? fv[obstruction_index] : specific_value
     end
     value
 end
@@ -198,10 +184,11 @@ end
 Base.getindex(fv::FieldValue, pool_key) = value_for_pool(fv, pool_key)
 
 function set_pool_value!(fv::FieldValue{T}, pool_key, value, indices) where {T}
-    key = _pool_key(fv, pool_key)
+    pool_data = getfield(fv, :pool_data)
+    key = normalize_pool_key(pool_data, pool_key)
     selected = collect(indices)
     if selected == collect(1:fv.n_obstructions)
-        fv.pool_values[key] = _validated_value(fv, value)
+        set_pool_value!(pool_data, key, _validated_value(fv, value))
         return value
     end
 
@@ -209,7 +196,7 @@ function set_pool_value!(fv::FieldValue{T}, pool_key, value, indices) where {T}
     length(incoming) == length(selected) || throw(ArgumentError(
         "Expected one pool-specific value for each of the $(length(selected)) selected obstructions, got $(length(incoming))",
     ))
-    existing = get(fv.pool_values, key, nothing)
+    existing = pool_override(pool_data, key)
     values = if existing isa AbstractVector
         Union{Nothing, T}[existing...]
     elseif isnothing(existing)
@@ -225,8 +212,12 @@ function set_pool_value!(fv::FieldValue{T}, pool_key, value, indices) where {T}
             values[index] = convert_value(T, item)
         end
     end
-    fv.pool_values[key] = values
+    set_pool_value!(pool_data, key, values)
     value
+end
+
+function copy_pool_values!(destination::FieldValue, source::FieldValue; transform=identity)
+    copy_pool_overrides!(getfield(destination, :pool_data), getfield(source, :pool_data); transform)
 end
 
 isglobal(fv::FieldValue{T}) where {T} = fv.value isa Union{Nothing, T}
