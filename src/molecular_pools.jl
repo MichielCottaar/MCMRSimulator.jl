@@ -159,7 +159,7 @@ end
 const DEFAULT_FIXED_POOL = FixedFreePool{1}(:default, 1., 1., 0., 0., 0.)
 
 """
-    MolecularPools(; free=[FreePool(:water)], bound=BoundPool[],
+    MolecularPools(; free=[FreePool(:water)], bound=[BoundPool(:bound)],
         free_exchange=0., bound_exchange=0., free_bound_exchange=nothing,
         permeability=0.)
 
@@ -256,7 +256,7 @@ function _exchange_matrix(values::PoolSpecificValues{Float64, SymmetricPoolPairK
     matrix
 end
 
-function MolecularPools(; free=[FreePool(:water)], bound=BoundPool[],
+function MolecularPools(; free=[FreePool(:water)], bound=[BoundPool(:bound)],
                         free_exchange=0., bound_exchange=0.,
                         free_bound_exchange=nothing, permeability=0.)
     free_pools = FreePool[free...]

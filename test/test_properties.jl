@@ -195,6 +195,20 @@ import MCMRSimulator.Geometries.User.Obstructions.Fields: value_for_pool
     end
 
     @testset "Shared pool-specific exchange values" begin
+        default_pools = mr.MolecularPools()
+        @test length(default_pools.bound) == 1
+        @test default_pools.bound[1].name == :bound
+        @test default_pools.bound[1].density == 0.
+        fixed_default_pools = mr.MolecularPoolsConfig.fix_pools(default_pools)
+        @test fixed_default_pools.bound[1] isa mr.MolecularPoolsConfig.FixedBoundPool{1}
+        @test fixed_default_pools.free_bound_exchange == ((0.,),)
+
+        no_bound_pools = mr.MolecularPools(bound=mr.BoundPool[])
+        @test isempty(no_bound_pools.bound)
+        fixed_no_bound_pools = mr.MolecularPoolsConfig.fix_pools(no_bound_pools)
+        @test isempty(fixed_no_bound_pools.bound)
+        @test fixed_no_bound_pools.free_bound_exchange == ((),)
+
         water = mr.FreePool(:water)
         metabolite = mr.FreePool(:metabolite)
         membrane = mr.BoundPool(:membrane)
