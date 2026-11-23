@@ -18,6 +18,7 @@ include("scanners.jl")
 include("methods.jl")
 include("geometries/geometries.jl")
 include("properties.jl")
+include("molecular_pools.jl")
 include("reflections.jl")
 include("spins.jl")
 include("timesteps.jl")
@@ -97,6 +98,11 @@ export BoundingBox, BoundingBoxNotSupported
 
 import .Properties: GlobalProperties, R1, R2, off_resonance
 @compat public GlobalProperties, R1, R2, off_resonance
+
+import .MolecularPoolsConfig: FreePool, BoundPool, MolecularPools, FixedFreePool,
+    FixedBoundPool, FixedMolecularPools
+export FreePool, BoundPool, MolecularPools
+@compat public FixedFreePool, FixedBoundPool, FixedMolecularPools
 
 import .Plot: PlotPlane, plot_snapshot, plot_geometry, plot_trajectory, simulator_movie, plot_off_resonance, plot_sequence
 export PlotPlane, plot_snapshot, plot_geometry, plot_trajectory, simulator_movie, plot_off_resonance, plot_sequence
