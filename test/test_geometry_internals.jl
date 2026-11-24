@@ -150,6 +150,11 @@ end
     @test GI.PhysicalGeometries.find_intersection(
         typed_grid, start, SVector(0., 0., 0.), nothing, nothing,
     ) isa sphere_hit_type
+    wrong_cell_type = GeometryTuple{3}((GeometryVector([BaseObstructions.Sphere(0.5)]),))
+    typed_grid.grid.geometries[1, 1, 1] = wrong_cell_type
+    @test_throws TypeError GI.PhysicalGeometries.find_intersection(
+        typed_grid, start, destination, nothing, nothing,
+    )
 
     heterogeneous_geometry = GeometryTuple{3}((
         BaseObstructions.Sphere(0.5),
