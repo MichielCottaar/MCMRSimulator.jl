@@ -17,7 +17,8 @@ import ..Relax: relax!
 import ..Properties: GlobalProperties, stick_probability
 import ..Subsets: Subset, get_subset
 import ..Reflections: Reflection, possible_reflection_types, previous_hit, direction
-import ..Geometries.Internal: Intersection, detect_intersection, surface_relaxation, permeability_probability, surface_density, dwell_time, FixedGeometry, to_inside_index, is_liminal, tortuosity_transform, IsInside, relative_diffusivity, volume_density
+import ..MolecularPoolsConfig: FixedPool, FixedFreePool, FixedBoundPool
+import ..Geometries.Internal: Intersection, detect_intersection, surface_relaxation, permeability_probability, surface_density, dwell_time, dwell_time_from_free, dwell_time_from_bound, FixedGeometry, to_inside_index, is_liminal, tortuosity_transform, IsInside, relative_diffusivity, volume_density
 import ..Geometries.Internal: update_property_indices!
 
 function _update_isinside!(spin::Spin, reflection::Reflection, geometry::FixedGeometry)
@@ -143,7 +144,7 @@ function GridAccumulator(simulation::Simulation{N}, start_time::Number; noflatte
         end
         flatten_readouts = readouts isa Number
         use_readouts = flatten_readouts ? [readouts] : readouts
-        S = spin_type(simulation, 0)
+        S = spin_type(simulation, Val(0))
 
         grid = Array{SnapshotAccumulator{0}}(undef, 1, length(readouts), 1, length(subset))
         for i_r in 1:length(use_readouts)
@@ -205,7 +206,7 @@ function GridAccumulator(simulation::Simulation{N}, start_time::Number; noflatte
         (sequence, ro.readout, ro.TR) => ro
         for sequence in 1:N for ro in actual_readouts[sequence]
     )
-    S = return_snapshot ? spin_type(simulation, 1) : nothing
+    S = return_snapshot ? spin_type(simulation, Val(1)) : nothing
     acc_type = return_snapshot ?
         SnapshotAccumulator{1, S} :
         TotalSignalAccumulator
@@ -622,8 +623,9 @@ function evolve(spins, simulation::Simulation{N}, new_time; TR=nothing, bounding
         return res
     end
     @assert size(res) == (N, )
-    spins = [
-        Spin(
+    S = spin_type(simulation, Val(N))
+    spins = S[
+        S(
             res[1].spins[index].position,
             SVector{N, SpinOrientation}([
                 r.spins[index].orientations[1]
@@ -634,6 +636,7 @@ function evolve(spins, simulation::Simulation{N}, new_time; TR=nothing, bounding
             deepcopy(res[1].spins[index].isinside),
             res[1].spins[index].status,
             deepcopy(res[1].spins[index].property_indices),
+            res[1].spins[index].pool,
         )
         for index in 1:length(snapshot.spins)
     ]
@@ -664,6 +667,14 @@ end
 
 
 function draw_step!(spin::Spin{N}, simulation::Simulation{N}, parts::MultSequencePart{N}, B0s::AbstractVector{Float64}, test_new_pos=nothing) where {N}
+    pool = spin.pool
+    isnothing(pool) && throw(ArgumentError(
+        "spin must be assigned a fixed pool before it can be evolved",
+    ))
+    draw_step!(spin, pool, simulation, parts, B0s, test_new_pos)
+end
+
+function draw_step!(spin::Spin{N}, pool::P, simulation::Simulation{N}, parts::MultSequencePart{N}, B0s::AbstractVector{Float64}, test_new_pos=nothing) where {N, P<:FixedPool}
     spin.status == :valid || return
     if ~isnothing(test_new_pos)
         all_positions = [spin.position]
@@ -684,7 +695,7 @@ function draw_step!(spin::Spin{N}, simulation::Simulation{N}, parts::MultSequenc
     @spin_rng spin begin
         if !stuck(spin)
             inside = IsInside(spin.isinside, spin.property_indices)
-            local_diffusivity = simulation.diffusivity * relative_diffusivity(simulation.geometry, inside)
+            local_diffusivity = simulation.diffusivity * relative_diffusivity(simulation.geometry, inside, pool)
             if isnothing(test_new_pos)
                 rand_base_vec = randn(SVector{3, Float64})
                 displacement = tortuosity_transform(simulation.geometry, inside) *
@@ -702,9 +713,11 @@ function draw_step!(spin::Spin{N}, simulation::Simulation{N}, parts::MultSequenc
         end
         for _ in 1:1000000
             if is_stuck
-                td = dwell_time(simulation.geometry, previous_hit(spin.reflection))
+                td = first(dwell_time_from_bound(
+                    simulation.geometry, previous_hit(spin.reflection), pool,
+                ))
                 fraction_stuck = -log(rand()) * td / timestep
-                relax!(spin, spin.reflection.inside, simulation, parts, fraction_timestep, min(one(Float64), fraction_timestep + fraction_stuck), B0s)
+                relax!(spin, pool, spin.reflection.inside, simulation, parts, fraction_timestep, min(one(Float64), fraction_timestep + fraction_stuck), B0s)
                 fraction_timestep += fraction_stuck
                 if fraction_timestep >= 1
                     found_solution = true
@@ -714,7 +727,9 @@ function draw_step!(spin::Spin{N}, simulation::Simulation{N}, parts::MultSequenc
                 reflection = spin.reflection
                 ratio_displaced = reflection.ratio_displaced
                 inside = IsInside(spin.isinside, spin.property_indices)
-                segment_diffusivity = simulation.diffusivity * relative_diffusivity(simulation.geometry, inside)
+                pool = first(simulation.geometry.molecular_pools.free)
+                spin.pool = pool
+                segment_diffusivity = simulation.diffusivity * relative_diffusivity(simulation.geometry, inside, pool)
                 displacement = direction(reflection, (1 - fraction_timestep) * timestep, segment_diffusivity)
                 new_pos = current_pos .+ displacement
 
@@ -740,7 +755,7 @@ function draw_step!(spin::Spin{N}, simulation::Simulation{N}, parts::MultSequenc
             end
 
             # spin relaxation
-            relax!(spin, collision_pos, simulation, parts, fraction_timestep, next_fraction_timestep, B0s)
+            relax!(spin, pool, collision_pos, simulation, parts, fraction_timestep, next_fraction_timestep, B0s)
 
             if isnothing(collision)
                 spin.position = new_pos
@@ -750,7 +765,7 @@ function draw_step!(spin::Spin{N}, simulation::Simulation{N}, parts::MultSequenc
 
             ignore_reflection = is_liminal(simulation.geometry) && isempty(spin.isinside)
 
-            relaxation = surface_relaxation(simulation.geometry, collision)
+            relaxation = surface_relaxation(simulation.geometry, collision, pool)
             if ~iszero(relaxation)
                 collision_attenuation = exp(-sqrt(timestep) * relaxation)
                 for orientation in spin.orientations
@@ -759,7 +774,7 @@ function draw_step!(spin::Spin{N}, simulation::Simulation{N}, parts::MultSequenc
             end
 
             permeability_prob = permeability_probability(
-                simulation.geometry, collision, inside, timestep,
+                simulation.geometry, collision, inside, timestep, pool,
             )
             passes_through = isone(permeability_prob) || !(iszero(permeability_prob) || rand() > permeability_prob)
             diffusivity_time_moved = isnothing(reflection) ? 0. : reflection.diffusivity_time_moved
@@ -772,22 +787,25 @@ function draw_step!(spin::Spin{N}, simulation::Simulation{N}, parts::MultSequenc
             )
             passes_through && _update_isinside!(spin, reflection, simulation.geometry)
             inside = IsInside(spin.isinside, spin.property_indices)
-            local_diffusivity = simulation.diffusivity * relative_diffusivity(simulation.geometry, inside)
+            local_diffusivity = simulation.diffusivity * relative_diffusivity(simulation.geometry, inside, pool)
             current_pos = spin.position = collision_pos
             if ~isnothing(test_new_pos)
                 push!(all_positions, current_pos)
             end
 
-            sd = surface_density(simulation.geometry, collision)
+            bound_pool = isempty(simulation.geometry.molecular_pools.bound) ? nothing :
+                first(simulation.geometry.molecular_pools.bound)
+            sd = isnothing(bound_pool) ? 0. : surface_density(simulation.geometry, collision, bound_pool)
             if !iszero(sd) && rand() < stick_probability(
                 sd,
-                dwell_time(simulation.geometry, collision),
+                first(dwell_time_from_free(simulation.geometry, collision, pool)),
                 local_diffusivity,
                 timestep,
-                volume_density(simulation.geometry, inside),
+                volume_density(simulation.geometry, inside, pool),
             )
                 spin.reflection = reflection
                 is_stuck = true
+                spin.pool = pool = bound_pool
             else
                 segment_diffusivity = local_diffusivity
                 new_pos = current_pos .+ direction(reflection, (1 - next_fraction_timestep) * timestep, segment_diffusivity)

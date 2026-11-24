@@ -1,7 +1,7 @@
 """MRI-property storage and lookup for physical geometries."""
 module Properties
 
-import ....MolecularPoolsConfig: FixedPool, DEFAULT_FIXED_POOL
+import ....MolecularPoolsConfig: FixedPool
 
 """
 MRI properties assigned to obstructions or groups of obstructions of type `S`.
@@ -76,18 +76,22 @@ function geometry_id_properties(ids::AbstractVector)
 end
 
 """Return a property value and the consumed path for an explicit fixed pool."""
-function get_value(property, ::Tuple, ::FixedPool=DEFAULT_FIXED_POOL)
+function get_value(property, ::Tuple, ::Union{Nothing, FixedPool})
     property, ()
 end
 
-get_value(properties::GeometryLeafProperties, ::Tuple, ::FixedPool=DEFAULT_FIXED_POOL) = (properties.value, ())
+get_value(properties::GeometryLeafProperties, ::Tuple, ::Union{Nothing, FixedPool}) = (properties.value, ())
 
-function get_value(properties::GeometryPoolProperties, index::Tuple, pool::FixedPool{I}=DEFAULT_FIXED_POOL) where {I}
+function get_value(properties::GeometryPoolProperties, index::Tuple, pool::FixedPool{I}) where {I}
     value, consumed = get_value(properties.properties[I], index, pool)
     value, (I, consumed...)
 end
 
-function get_value(properties::GeometryProperties, index::Tuple, pool::FixedPool=DEFAULT_FIXED_POOL)
+get_value(::GeometryPoolProperties, ::Tuple, ::Nothing) = throw(ArgumentError(
+    "a fixed pool is required to look up pool-indexed geometry properties",
+))
+
+function get_value(properties::GeometryProperties, index::Tuple, pool::Union{Nothing, FixedPool})
     isempty(index) && throw(ArgumentError("property index is empty for a nested property"))
     child_index = index[1]
     value, consumed = get_value(properties.properties[child_index], Base.tail(index), pool)
@@ -115,7 +119,7 @@ get_all_values(properties::GeometryPoolProperties, index::Tuple, ::FixedPool{I})
     get_all_values(properties.properties[I], index)
 
 """Combine each distinct property-tree leaf once for the requested pool."""
-function _combine_values(combine, initial, properties::GeometryProperties, indices, pool::FixedPool=DEFAULT_FIXED_POOL)
+function _combine_values(combine, initial, properties::GeometryProperties, indices, pool::Union{Nothing, FixedPool})
     total = initial
     previous = nothing
     for index in indices
@@ -127,7 +131,7 @@ function _combine_values(combine, initial, properties::GeometryProperties, indic
     total
 end
 
-sum_values(properties::GeometryProperties, indices, pool::FixedPool=DEFAULT_FIXED_POOL) =
+sum_values(properties::GeometryProperties, indices, pool::Union{Nothing, FixedPool}) =
     _combine_values(+, zero(eltype(properties)), properties, indices, pool)
 
 """
@@ -148,7 +152,7 @@ function additional_product_factor(
     hit_volume::Tuple,
     already_inside,
     to_property_index,
-    pool::FixedPool=DEFAULT_FIXED_POOL,
+    pool::Union{Nothing, FixedPool},
 )
     property_index = to_property_index(hit_volume)
     isnothing(property_index) && return one(eltype(properties))
@@ -167,7 +171,7 @@ function additional_product_factor(
     inside_hit_volume ? inv(value) : value
 end
 
-prod_values(properties::GeometryProperties, indices, pool::FixedPool=DEFAULT_FIXED_POOL) =
+prod_values(properties::GeometryProperties, indices, pool::Union{Nothing, FixedPool}) =
     _combine_values(*, one(eltype(properties)), properties, indices, pool)
 
 function _all_property_values(properties::Tuple)

@@ -155,9 +155,6 @@ struct FixedBoundPool{I} <: FixedPool{I}
     off_resonance::Float64
 end
 
-"Legacy single-pool sentinel used until simulation evolution passes its active pool."
-const DEFAULT_FIXED_POOL = FixedFreePool{1}(:default, 1., 1., 0., 0., 0.)
-
 """
     MolecularPools(; free=[FreePool(:water)], bound=[BoundPool(:bound)],
         free_exchange=0., bound_exchange=0., free_bound_exchange=nothing,
@@ -333,14 +330,24 @@ function fix_pools(pools::MolecularPools; diffusivity=3.)
         pool.R1, pool.R2, pool.off_resonance) for (index, pool) in enumerate(pools.free))
     bound = Tuple(FixedBoundPool{index}(pool.name, pool.density, pool.R1, pool.R2,
                                        pool.off_resonance) for (index, pool) in enumerate(pools.bound))
-    FixedMolecularPools(free, bound, _tuple_matrix(kff), _tuple_matrix(kbb),
-                        _tuple_matrix(kfb), Tuple(pools.permeability))
+    fixed_free_exchange = _tuple_matrix(kff)
+    fixed_bound_exchange = _tuple_matrix(kbb)
+    fixed_free_bound_exchange = _tuple_matrix(kfb)
+    fixed_permeability = Tuple(pools.permeability)
+    pool_types = Tuple(typeof(pool) for pool in (free..., bound...))
+    pool_union = isempty(pool_types) ? Nothing : Core.apply_type(Union, pool_types...)
+    FixedMolecularPools{typeof(free), typeof(bound), typeof(fixed_free_exchange),
+                        typeof(fixed_bound_exchange), typeof(fixed_free_bound_exchange),
+                        typeof(fixed_permeability), pool_union}(
+        free, bound, fixed_free_exchange, fixed_bound_exchange,
+        fixed_free_bound_exchange, fixed_permeability,
+    )
 end
 
 _tuple_matrix(matrix::Matrix) = Tuple(Tuple(row) for row in eachrow(matrix))
 
 """Immutable tuple-backed pool data stored by the simulation."""
-struct FixedMolecularPools{F, B, FF, BB, FB, P}
+struct FixedMolecularPools{F, B, FF, BB, FB, P, U}
     free::F
     bound::B
     free_exchange::FF
@@ -348,5 +355,7 @@ struct FixedMolecularPools{F, B, FF, BB, FB, P}
     free_bound_exchange::FB
     permeability::P
 end
+
+pool_state_type(::FixedMolecularPools{F, B, FF, BB, FB, P, U}) where {F, B, FF, BB, FB, P, U} = U
 
 end

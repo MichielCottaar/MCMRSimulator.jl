@@ -91,9 +91,9 @@ struct Simulation{N, NG, G<:FixedGeometry}
     end
 end
 
-function spin_type(simulation::Simulation{N}, nsequences::Integer=N) where {N}
-    spin_type(simulation.geometry, nsequences)
-end
+spin_type(simulation::Simulation{N}, nsequences::Integer=N) where {N} =
+    spin_type(simulation.geometry, Val(nsequences))
+spin_type(simulation::Simulation, nsequences::Val) = spin_type(simulation.geometry, nsequences)
 
 function isinside(simulation::Simulation, spin::Spin)
     inside_property_indices = if !isnothing(spin.property_indices)
@@ -245,7 +245,7 @@ function Snapshot(nspins::Integer, simulation::Simulation{N}, bounding_box=nothi
     Snapshot(nspins, bounding_box, simulation.geometry; nsequences=N, kwargs...)
 end
 function _constrain_snapshot(snapshot::Snapshot{N}, simulation::Simulation) where {N}
-    S = spin_type(simulation, N)
+    S = spin_type(simulation, Val(N))
     inside_type = inside_cache_type(simulation.geometry)
     spins = map(snapshot.spins) do spin
         previous = previous_hit(spin.reflection)
@@ -253,6 +253,21 @@ function _constrain_snapshot(snapshot::Snapshot{N}, simulation::Simulation) wher
             inside_type(spin.isinside)
         else
             inside_type(isinside_fixed(simulation.geometry, spin.position, previous).inside_of)
+        end
+        pool = spin.pool
+        if isnothing(pool)
+            pools = simulation.geometry.molecular_pools
+            pool = if stuck(spin)
+                isempty(pools.bound) && throw(ArgumentError(
+                    "Cannot constrain a bound spin without a configured bound pool",
+                ))
+                first(pools.bound)
+            else
+                isempty(pools.free) && throw(ArgumentError(
+                    "Cannot constrain a free spin without a configured free pool",
+                ))
+                first(pools.free)
+            end
         end
         S(
             spin.position,
@@ -262,6 +277,7 @@ function _constrain_snapshot(snapshot::Snapshot{N}, simulation::Simulation) wher
             inside,
             spin.status,
             sorted_property_indices(simulation.geometry, inside),
+            pool,
         )
     end
     Snapshot(spins, snapshot.time)

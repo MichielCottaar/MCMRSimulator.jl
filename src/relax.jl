@@ -13,6 +13,7 @@ import ..Reflections: previous_hit
 import ..Properties: GlobalProperties
 import ..SequenceParts: MultSequencePart, SequencePart, NoPulsePart, EmptyPart, ConstantPart, LinearPart, PulsePart, ConstantPulse
 import ..Simulations: Simulation, susceptibility_off_resonance
+import ..MolecularPoolsConfig: FixedPool
 
 
 const NewPosType = Union{SVector{3, Float64}, Nothing, Bool}
@@ -29,7 +30,7 @@ The spin will precess around an effective RF pulse and relax with a given `R1` a
 The R1 and R2 are determined based on the [`Simulation`](@ref) parameters, potentially influenced by the geometry.
 The effective RF pulse is determined by the sequence and any changes in the off-resonance field due to the geometry or set in the [`Simulation`](@ref).
 """
-function relax!(spin::Spin{N}, new_pos::NewPosType, simulation::Simulation{N}, parts::MultSequencePart{N}, t1::Float64, t2::Float64, B0s::AbstractVector{Float64}) where {N}
+function relax!(spin::Spin{N}, pool::FixedPool, new_pos::NewPosType, simulation::Simulation{N}, parts::MultSequencePart{N}, t1::Float64, t2::Float64, B0s::AbstractVector{Float64}) where {N}
 
     mean_pos = new_pos isa SVector ? (spin.position + new_pos) / 2 : spin.position
     previous = previous_hit(spin.reflection)
@@ -37,10 +38,10 @@ function relax!(spin::Spin{N}, new_pos::NewPosType, simulation::Simulation{N}, p
         Internal.isinside_fixed(simulation.geometry, mean_pos, previous) :
         Internal.IsInside(spin.isinside, spin.property_indices)
     props = (
-        R1 = simulation.properties.R1 + Internal.R1(simulation.geometry, inside, previous),
-        R2 = simulation.properties.R2 + Internal.R2(simulation.geometry, inside, previous),
+        R1 = simulation.properties.R1 + pool.R1 + Internal.R1(simulation.geometry, inside, pool, previous),
+        R2 = simulation.properties.R2 + pool.R2 + Internal.R2(simulation.geometry, inside, pool, previous),
         off_resonance = simulation.properties.off_resonance +
-            Internal.off_resonance(simulation.geometry, inside, previous),
+            pool.off_resonance + Internal.off_resonance(simulation.geometry, inside, pool, previous),
     )
 
     off_resonance_unscaled = if new_pos isa SVector

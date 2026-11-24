@@ -10,7 +10,8 @@ const SizeScaleOverride = mr.Geometries.Internal.SizeScaleOverride
 const Transformations = mr.Geometries.Internal.PhysicalGeometries.Transformations
 const Properties = mr.Geometries.Internal.Properties
 const size_scale = mr.Geometries.Internal.size_scale
-const get_value = Properties.get_value
+const fix_test_pool = mr.MolecularPoolsConfig.fix_pools(mr.MolecularPools()).free[1]
+get_value(properties, index) = Properties.get_value(properties, index, fix_test_pool)
 const fix = mr.Geometries.Fix.fix
 
 @testset "Fix base geometry" begin

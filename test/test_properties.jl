@@ -8,27 +8,29 @@ import MCMRSimulator.Geometries.Fix: fix
 import MCMRSimulator.Geometries.Internal:
     IsInside, isinside_fixed, maximum_relative_diffusivity, relative_diffusivity, volume_density
 import MCMRSimulator.Geometries.Internal.Properties:
-    GeometryLeafProperties, GeometryVectorProperties, additional_product_factor, get_value
+    GeometryLeafProperties, GeometryVectorProperties, additional_product_factor
 import MCMRSimulator.Geometries.Internal: inside_sampling, volume_sampling
 import MCMRSimulator.Geometries.Internal.InternalBoundingBoxes: InternalBoundingBox
 import MCMRSimulator.Geometries.User.Obstructions.Fields: value_for_pool
 import MCMRSimulator.Geometries.Internal.Properties: GeometryPoolProperties
+const property_test_pool = mr.MolecularPoolsConfig.fix_pools(mr.MolecularPools()).free[1]
+get_value(properties, index) = mr.Geometries.Internal.Properties.get_value(properties, index, property_test_pool)
 
     @testset "Volume factors" begin
     origin = SVector(0., 0., 0.)
     outside = SVector(3., 0., 0.)
     for (field, lookup) in ((:relative_diffusivity, relative_diffusivity), (:volume_density, volume_density))
         @testset "$field" begin
-            @test lookup(fix([]), origin) == 1.
-            @test lookup(fix(mr.Walls()), origin) == 1.
+            @test lookup(fix([]), origin, property_test_pool) == 1.
+            @test lookup(fix(mr.Walls()), origin, property_test_pool) == 1.
             for constructor in (mr.Spheres, mr.Cylinders)
-                @test lookup(fix(constructor(radius=1.)), origin) == 1.
+                @test lookup(fix(constructor(radius=1.)), origin, property_test_pool) == 1.
                 geometry = constructor(; radius=1., field => 0.3)
                 fixed = fix(geometry)
-                @test lookup(fixed, origin) == 0.3
-                @test lookup(fixed, outside) == 1.
-                @test lookup(fixed, isinside_fixed(fixed, origin)) == 0.3
-                @test lookup(fixed, IsInside(())) == 1.
+                @test lookup(fixed, origin, property_test_pool) == 0.3
+                @test lookup(fixed, outside, property_test_pool) == 1.
+                @test lookup(fixed, isinside_fixed(fixed, origin), property_test_pool) == 0.3
+                @test lookup(fixed, IsInside(()), property_test_pool) == 1.
 
                 for invalid in (-1., Inf, -Inf, NaN, [0.5, Inf])
                     invalid_geometry = constructor(; radius=1., field => invalid)
@@ -45,24 +47,24 @@ import MCMRSimulator.Geometries.Internal.Properties: GeometryPoolProperties
                     @test_throws ArgumentError fix(geometry)
                 end
                 setproperty!(geometry, field, 0.3)
-                @test lookup(fix(geometry), origin) == 0.3
+                @test lookup(fix(geometry), origin, property_test_pool) == 0.3
                 setproperty!(geometry, field, 0.)
-                @test lookup(fix(geometry), origin) == 0.
+                @test lookup(fix(geometry), origin, property_test_pool) == 0.
                 setproperty!(geometry, field, 2.)
-                @test lookup(fix(geometry), origin) == 2.
+                @test lookup(fix(geometry), origin, property_test_pool) == 2.
             end
 
             @testset "Overlap and shared values" begin
                 shared = mr.Spheres(; radius=1., position=[[0., 0., 0.], [0.5, 0., 0.]], field => 0.5)
                 individual = mr.Spheres(; radius=1., position=[[0., 0., 0.], [0.5, 0., 0.]], field => [0.5, 0.2])
-                @test lookup(fix(shared), origin) == 0.5
-                @test lookup(fix(individual), origin) ≈ 0.1
-                @test lookup(fix(individual), SVector(-0.75, 0., 0.)) == 0.5
-                @test lookup(fix([shared, mr.Cylinders(; radius=1., field => 0.4)]), origin) ≈ 0.2
-                @test lookup(fix(shared[2:2]), origin) == 0.5
-                @test lookup(fix(individual[2:2]), origin) == 0.2
+                @test lookup(fix(shared), origin, property_test_pool) == 0.5
+                @test lookup(fix(individual), origin, property_test_pool) ≈ 0.1
+                @test lookup(fix(individual), SVector(-0.75, 0., 0.), property_test_pool) == 0.5
+                @test lookup(fix([shared, mr.Cylinders(; radius=1., field => 0.4)]), origin, property_test_pool) ≈ 0.2
+                @test lookup(fix(shared[2:2]), origin, property_test_pool) == 0.5
+                @test lookup(fix(individual[2:2]), origin, property_test_pool) == 0.2
                 getproperty(individual[2:2], field)[1] = 0.4
-                @test lookup(fix(individual), origin) ≈ 0.2
+                @test lookup(fix(individual), origin, property_test_pool) ≈ 0.2
 
                 # Fixing also validates values written directly to backing arrays.
                 getproperty(individual, field).value[1] = NaN
@@ -76,9 +78,9 @@ import MCMRSimulator.Geometries.Internal.Properties: GeometryPoolProperties
                 for (inner, outer) in ((0.2, 0.5), (2., 0.5), (0., 0.5), (0., 0.))
                     geometry = mr.Annuli(; inner=0.5, outer=1., inner_field => inner, outer_field => outer)
                     fixed = fix(geometry)
-                    @test lookup(fixed, origin) ≈ inner
-                    @test lookup(fixed, shell) == outer
-                    @test lookup(fixed, outside) == 1.
+                    @test lookup(fixed, origin, property_test_pool) ≈ inner
+                    @test lookup(fixed, shell, property_test_pool) == outer
+                    @test lookup(fixed, outside, property_test_pool) == 1.
                     correction = first(get_value(getproperty(fixed.volume, field), (1,)))
                     @test correction == (iszero(outer) ? 1. : inner / outer)
                 end
@@ -89,8 +91,8 @@ import MCMRSimulator.Geometries.Internal.Properties: GeometryPoolProperties
                 for (inner, outer, expected) in (([0.2, 0.4], 0.5, [0.2, 0.4]), (0.2, [0.5, 0.8], [0.2, 0.2]))
                     geometry = mr.Annuli(; inner=0.5, outer=1., position=[[0., 0.], [4., 0.]], inner_field => inner, outer_field => outer)
                     fixed = fix(geometry)
-                    @test lookup(fixed, origin) ≈ expected[1]
-                    @test lookup(fixed, SVector(4., 0., 0.)) ≈ expected[2]
+                    @test lookup(fixed, origin, property_test_pool) ≈ expected[1]
+                    @test lookup(fixed, SVector(4., 0., 0.), property_test_pool) ≈ expected[2]
                 end
             end
         end
@@ -454,15 +456,15 @@ import MCMRSimulator.Geometries.Internal.Properties: GeometryPoolProperties
 
     @testset "Additional property factor respects consumed leaves" begin
         shared = GeometryLeafProperties(2.)
-        @test additional_product_factor(shared, (1,), (), identity) == 2.
-        @test additional_product_factor(shared, (1,), [(1,)], identity) == 0.5
-        @test additional_product_factor(shared, (1,), [(2,)], identity) == 1.
-        @test additional_product_factor(shared, (1,), [(1,), (2,)], identity) == 1.
+        @test additional_product_factor(shared, (1,), (), identity, property_test_pool) == 2.
+        @test additional_product_factor(shared, (1,), [(1,)], identity, property_test_pool) == 0.5
+        @test additional_product_factor(shared, (1,), [(2,)], identity, property_test_pool) == 1.
+        @test additional_product_factor(shared, (1,), [(1,), (2,)], identity, property_test_pool) == 1.
 
         independent = GeometryVectorProperties([2., 3.])
-        @test additional_product_factor(independent, (1,), [(2,)], identity) == 2.
-        @test additional_product_factor(independent, (1,), [(1,)], identity) == 0.5
-        @test additional_product_factor(independent, (1,), [(1,), (2,)], identity) == 0.5
+        @test additional_product_factor(independent, (1,), [(2,)], identity, property_test_pool) == 2.
+        @test additional_product_factor(independent, (1,), [(1,)], identity, property_test_pool) == 0.5
+        @test additional_product_factor(independent, (1,), [(1,), (2,)], identity, property_test_pool) == 0.5
 
         positions = [SVector(0., 0., 0.), SVector(3., 0., 0.)]
         geometry = fix(mr.Spheres(
@@ -474,10 +476,10 @@ import MCMRSimulator.Geometries.Internal.Properties: GeometryPoolProperties
         hit_volume = only(isinside_fixed(geometry, positions[1]).inside_of)
         other_volume = only(isinside_fixed(geometry, positions[2]).inside_of)
         @test mr.Geometries.Internal.additional_relative_diffusivity_factor(
-            geometry, hit_volume, [other_volume],
+            geometry, hit_volume, [other_volume], property_test_pool,
         ) == 2.
         @test mr.Geometries.Internal.additional_volume_density_factor(
-            geometry, hit_volume, [other_volume],
+            geometry, hit_volume, [other_volume], property_test_pool,
         ) == 4.
 
         shared_geometry = fix(mr.Spheres(
@@ -487,10 +489,10 @@ import MCMRSimulator.Geometries.Internal.Properties: GeometryPoolProperties
         shared_hit = only(isinside_fixed(shared_geometry, positions[1]).inside_of)
         shared_other = only(isinside_fixed(shared_geometry, positions[2]).inside_of)
         @test mr.Geometries.Internal.additional_relative_diffusivity_factor(
-            shared_geometry, shared_hit, [shared_other],
+            shared_geometry, shared_hit, [shared_other], property_test_pool,
         ) == 1.
         @test mr.Geometries.Internal.additional_volume_density_factor(
-            shared_geometry, shared_hit, [shared_other],
+            shared_geometry, shared_hit, [shared_other], property_test_pool,
         ) == 1.
     end
 

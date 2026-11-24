@@ -3,7 +3,7 @@
 import StaticArrays: SVector, SMatrix
 import LinearAlgebra: I, norm, ⋅
 import Bessels: besseli0x
-import ....MolecularPoolsConfig: FixedMolecularPools
+import ....MolecularPoolsConfig: FixedMolecularPools, FixedPool, FixedFreePool, FixedBoundPool
 import ..BoundingBoxes: BoundingBox
 import .InternalBoundingBoxes: InternalBoundingBox
 import .InternalBoundingBoxes
@@ -27,7 +27,7 @@ export FixedGeometry, Intersection, flip, IsInside, collision_normal,
     tortuosity_tensor,
     volume, surface,
     permeability, permeability_probability, max_directional_permeability_probability,
-    surface_relaxation, surface_density, dwell_time,
+    surface_relaxation, surface_density, dwell_time, dwell_time_from_free, dwell_time_from_bound,
     R1, R2, off_resonance, relative_diffusivity, volume_density,
     maximum_relative_diffusivity,
     additional_relative_diffusivity_factor, additional_volume_density_factor,
@@ -69,7 +69,7 @@ end
 
 """Return the source obstruction identity for a property path in a fixed geometry."""
 geometry_id(geometry::FixedGeometry, property_index::Tuple) =
-    first(Properties.get_value(geometry.surface.geometry_id, property_index))
+    first(Properties.get_value(geometry.surface.geometry_id, property_index, nothing))
 
 """Return the finite public bounding box of a fixed geometry."""
 function BoundingBox(geometry::FixedGeometry)
@@ -78,6 +78,13 @@ function BoundingBox(geometry::FixedGeometry)
 end
 
 inside_cache_type(geometry::FixedGeometry) = Vector{inside_indices_eltype(typeof(geometry.geometry))}
+
+function _first_free_pool(geometry::FixedGeometry)
+    isempty(geometry.molecular_pools.free) && throw(ArgumentError(
+        "This geometry has no free molecular pool",
+    ))
+    first(geometry.molecular_pools.free)
+end
 
 is_liminal(geometry::FixedGeometry) = is_liminal(typeof(geometry.geometry))
 
@@ -105,7 +112,7 @@ function volume_sampling(
         bounding_box,
         sample_density;
         no_deproject,
-        density_at_inside=inside -> volume_density(fixed_geometry, IsInside(inside)),
+        density_at_inside=inside -> volume_density(fixed_geometry, IsInside(inside), _first_free_pool(fixed_geometry)),
         initial_density_scale,
     )
 end
@@ -124,7 +131,7 @@ volume_sampling(
 
 function inside_sampling(geometry::FixedGeometry, density::Number; kwargs...)
     density_properties = geometry.volume.volume_density
-    density_at_inside = inside -> volume_density(geometry, IsInside(inside))
+    density_at_inside = inside -> volume_density(geometry, IsInside(inside), _first_free_pool(geometry))
     initial_density_scale = max(1., maximum(all_property_values(density_properties); init=1.))
     inside_sampling(
         geometry.geometry,
@@ -511,10 +518,10 @@ function tortuosity_transform(
     SMatrix{3, 3, Float64, 9}(I)
 end
 
-"""Return the permeability associated with a collision state."""
-function permeability(geometry::FixedGeometry, intersection::Intersection)
+"""Return the permeability associated with a collision state and free pool."""
+function permeability(geometry::FixedGeometry, intersection::Intersection, pool::FixedFreePool)
     intersection.hit_gap && return Inf
-    first(get_value(geometry.surface.permeability, intersection.property_indices))
+    first(get_value(geometry.surface.permeability, intersection.property_indices, pool))
 end
 
 """Return the direction-specific probability of passing through a collision."""
@@ -523,8 +530,9 @@ function permeability_probability(
     intersection::Intersection,
     inside::IsInside,
     timestep::Number,
+    pool::FixedFreePool,
 )
-    normed_rate = sqrt(timestep) * permeability(geometry, intersection)
+    normed_rate = sqrt(timestep) * permeability(geometry, intersection, pool)
     base_probability = isinf(normed_rate) ? 1. :
         1. - besseli0x(normed_rate)
     iszero(base_probability) && return 0.
@@ -534,9 +542,11 @@ function permeability_probability(
 
     density_factor = additional_volume_density_factor(
         geometry, hit_volume, inside.inside_of,
+        pool,
     )
     diffusivity_factor = additional_relative_diffusivity_factor(
         geometry, hit_volume, inside.inside_of,
+        pool,
     )
     if iszero(density_factor) || iszero(diffusivity_factor) ||
        !isfinite(density_factor) || !isfinite(diffusivity_factor)
@@ -616,38 +626,48 @@ function max_directional_permeability_probability(geometry::FixedGeometry, times
     )
 end
 
-"""Return the surface-relaxation value associated with a collision state."""
-function surface_relaxation(geometry::FixedGeometry, intersection::Intersection)
+"""Return the collision-relaxation value for a free pool."""
+function surface_relaxation(geometry::FixedGeometry, intersection::Intersection, pool::FixedFreePool)
     intersection.hit_gap && return 0.
-    first(get_value(geometry.surface.surface_relaxation, intersection.property_indices))
+    first(get_value(geometry.surface.surface_relaxation, intersection.property_indices, pool))
 end
 
-"""Return the surface-density value associated with a collision state."""
-function surface_density(geometry::FixedGeometry, intersection::Intersection)
+"""Return the target bound-pool density associated with a collision state."""
+function surface_density(geometry::FixedGeometry, intersection::Intersection, pool::FixedBoundPool)
     intersection.hit_gap && return 0.
-    first(get_value(geometry.surface.density, intersection.property_indices))
+    first(get_value(geometry.surface.density, intersection.property_indices, pool))
 end
 
 """Return the dwell-time value associated with a collision state."""
 function dwell_time(geometry::FixedGeometry, intersection::Intersection)
     intersection.hit_gap && return 0.
-    first(get_value(geometry.surface.dwell_time, intersection.property_indices))
+    first(get_value(geometry.surface.dwell_time, intersection.property_indices, nothing))
+end
+
+function dwell_time_from_free(geometry::FixedGeometry, intersection::Intersection, pool::FixedFreePool)
+    intersection.hit_gap && return SVector{length(geometry.molecular_pools.bound), Float64}(ntuple(_ -> 0., length(geometry.molecular_pools.bound)))
+    first(get_value(geometry.surface.dwell_time_from_free, intersection.property_indices, pool))
+end
+
+function dwell_time_from_bound(geometry::FixedGeometry, intersection::Intersection, pool::FixedBoundPool)
+    intersection.hit_gap && return SVector{length(geometry.molecular_pools.free), Float64}(ntuple(_ -> 0., length(geometry.molecular_pools.free)))
+    first(get_value(geometry.surface.dwell_time_from_bound, intersection.property_indices, pool))
 end
 
 for symbol in (:relative_diffusivity, :volume_density)
     additional_factor = Symbol(:additional_, symbol, :_factor)
     @eval begin
         """Return the product of the active volume factors, counting each shared leaf once."""
-        function $symbol(geometry::FixedGeometry, inside::IsInside)
+        function $symbol(geometry::FixedGeometry, inside::IsInside, pool::FixedFreePool)
             # Geometries without enclosed volumes use `Nothing` for their inside cache.
             isnothing(inside.inside_of) && return 1.
             property_indices = isnothing(inside.property_indices) ?
                 sorted_property_indices(geometry, inside.inside_of) : inside.property_indices
-            prod_values(geometry.volume.$symbol, property_indices)
+            prod_values(geometry.volume.$symbol, property_indices, pool)
         end
 
-        function $symbol(geometry::FixedGeometry, position::SVector{3, Float64})
-            $symbol(geometry, isinside_fixed(geometry, position))
+        function $symbol(geometry::FixedGeometry, position::SVector{3, Float64}, pool::FixedFreePool)
+            $symbol(geometry, isinside_fixed(geometry, position), pool)
         end
 
         """Return the factor contributed by entering or leaving the hit volume."""
@@ -655,12 +675,14 @@ for symbol in (:relative_diffusivity, :volume_density)
             geometry::FixedGeometry,
             hit_volume::Tuple,
             already_inside,
+            pool::FixedFreePool,
         )
             additional_product_factor(
                 geometry.volume.$symbol,
                 hit_volume,
                 already_inside,
                 index -> to_property_index(geometry.geometry, index),
+                pool,
             )
         end
     end
@@ -677,23 +699,24 @@ for symbol in (:R1, :R2, :off_resonance)
         function $symbol(
             geometry::FixedGeometry,
             inside::IsInside,
+            pool::P,
             intersection=nothing,
-        )
+        ) where {P<:FixedPool}
             property_indices = isnothing(inside.property_indices) ?
                 sorted_property_indices(geometry, inside.inside_of) : inside.property_indices
-            volume = sum_values(geometry.volume.$symbol, property_indices)
-            surface = isnothing(intersection) ?
-                0.0 :
-                first(get_value(geometry.surface.$symbol, intersection.property_indices))
+            volume = pool isa FixedFreePool ? sum_values(geometry.volume.$symbol, property_indices, pool) : 0.0
+            surface = isnothing(intersection) || pool isa FixedFreePool ? 0.0 :
+                first(get_value(geometry.surface.$symbol, intersection.property_indices, pool))
             volume + surface
         end
 
         function $symbol(
             geometry::FixedGeometry,
             position::SVector{3, Float64},
+            pool::P,
             intersection=nothing,
-        )
-            $symbol(geometry, isinside_fixed(geometry, position, intersection), intersection)
+        ) where {P<:FixedPool}
+            $symbol(geometry, isinside_fixed(geometry, position, intersection), pool, intersection)
         end
     end
 end

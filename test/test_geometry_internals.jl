@@ -38,6 +38,7 @@ const rewrap = GI.PhysicalGeometries.rewrap
 const simplify = GI.PhysicalGeometries.simplify
 const bound_intersection_type = GI.PhysicalGeometries.bound_intersection_type
 const Properties = GI.Properties
+const property_test_pool = mr.MolecularPoolsConfig.fix_pools(mr.MolecularPools()).free[1]
 const Plot = mr.Plot
 
 @testset "public bounding boxes" begin
@@ -514,7 +515,7 @@ end
             lifted_hit = intersect(lifted, start, destination)
             @test lifted_hit == lift_path(hit)
             @test property_index(original, hit[1:end-2]) == property_index(lifted, lifted_hit[1:end-2])
-            @test first(Properties.get_value(properties, property_index(lifted, lifted_hit[1:end-2]))) == 10.0
+            @test first(Properties.get_value(properties, property_index(lifted, lifted_hit[1:end-2]), property_test_pool)) == 10.0
             @test get_params(original, start, destination, hit).normal ≈ get_params(lifted, start, destination, lifted_hit).normal
             next_hit = intersect(original, start, destination, hit)
             @test intersect(lifted, start, destination, lifted_hit) == lift_path(next_hit)
@@ -1538,7 +1539,7 @@ end
     @test any(point -> point == SVector(0.5, 0.0), finite_points)
 end
 
-const get_value = Properties.get_value
+get_value(properties, index) = Properties.get_value(properties, index, property_test_pool)
 const all_property_values = Properties.all_property_values
 
 @testset "reflections" begin
@@ -1660,9 +1661,11 @@ end
         false,
         false,
     )
-    @test GI.permeability(property_geometry, property_intersection) == 4.0
-    @test GI.surface_relaxation(property_geometry, property_intersection) == 10.0
-    @test GI.surface_density(property_geometry, property_intersection) == 6.0
+    free_property_pool = first(property_geometry.molecular_pools.free)
+    bound_property_pool = first(property_geometry.molecular_pools.bound)
+    @test GI.permeability(property_geometry, property_intersection, free_property_pool) == 4.0
+    @test GI.surface_relaxation(property_geometry, property_intersection, free_property_pool) == 10.0
+    @test GI.surface_density(property_geometry, property_intersection, bound_property_pool) == 6.0
     @test GI.dwell_time(property_geometry, property_intersection) == 8.0
     gap_intersection = GI.Intersection(
         property_intersection.distance,
@@ -1672,9 +1675,9 @@ end
         property_intersection.inside,
         true,
     )
-    @test GI.permeability(property_geometry, gap_intersection) == Inf
-    @test GI.surface_relaxation(property_geometry, gap_intersection) == 0.0
-    @test GI.surface_density(property_geometry, gap_intersection) == 0.0
+    @test GI.permeability(property_geometry, gap_intersection, free_property_pool) == Inf
+    @test GI.surface_relaxation(property_geometry, gap_intersection, free_property_pool) == 0.0
+    @test GI.surface_density(property_geometry, gap_intersection, bound_property_pool) == 0.0
     @test GI.dwell_time(property_geometry, gap_intersection) == 0.0
     mri_geometry = mr.fix(mr.Spheres(
         radius=[1.0, 2.0],
@@ -1694,12 +1697,17 @@ end
         false,
         false,
     )
-    @test GI.R1(mri_geometry, inside_second) == 2.0
-    @test GI.R2(mri_geometry, inside_second) == 4.0
-    @test GI.off_resonance(mri_geometry, inside_second) == 6.0
-    @test GI.R1(mri_geometry, inside_second, mri_intersection) == 22.0
-    @test GI.R2(mri_geometry, inside_second, mri_intersection) == 44.0
-    @test GI.off_resonance(mri_geometry, inside_second, mri_intersection) == 66.0
+    free_mri_pool = first(mri_geometry.molecular_pools.free)
+    bound_mri_pool = first(mri_geometry.molecular_pools.bound)
+    @test GI.R1(mri_geometry, inside_second, free_mri_pool) == 2.0
+    @test GI.R2(mri_geometry, inside_second, free_mri_pool) == 4.0
+    @test GI.off_resonance(mri_geometry, inside_second, free_mri_pool) == 6.0
+    @test GI.R1(mri_geometry, inside_second, bound_mri_pool) == 0.0
+    @test GI.R2(mri_geometry, inside_second, bound_mri_pool) == 0.0
+    @test GI.off_resonance(mri_geometry, inside_second, bound_mri_pool) == 0.0
+    @test GI.R1(mri_geometry, inside_second, bound_mri_pool, mri_intersection) == 20.0
+    @test GI.R2(mri_geometry, inside_second, bound_mri_pool, mri_intersection) == 40.0
+    @test GI.off_resonance(mri_geometry, inside_second, bound_mri_pool, mri_intersection) == 60.0
 
     scalar_mri_geometry = mr.fix(mr.Spheres(
         radius=[1.0, 2.0],
@@ -1708,11 +1716,11 @@ end
         off_resonance_inside=5.0,
     ))
     inside_both = GI.IsInside(SVector{2, Tuple{Int}}((1,), (2,)))
-    @test GI.R1(scalar_mri_geometry, inside_both) == 3.0
-    @test GI.R2(scalar_mri_geometry, inside_both) == 4.0
-    @test GI.off_resonance(scalar_mri_geometry, inside_both) == 5.0
+    @test GI.R1(scalar_mri_geometry, inside_both, first(scalar_mri_geometry.molecular_pools.free)) == 3.0
+    @test GI.R2(scalar_mri_geometry, inside_both, first(scalar_mri_geometry.molecular_pools.free)) == 4.0
+    @test GI.off_resonance(scalar_mri_geometry, inside_both, first(scalar_mri_geometry.molecular_pools.free)) == 5.0
 
-    @test GI.R1(mri_geometry, SVector(0.0, 0.0, 0.0)) == 3.0
+    @test GI.R1(mri_geometry, SVector(0.0, 0.0, 0.0), free_mri_pool) == 3.0
 
     struct TestGeometry{N} <: PhysicalGeometry{N}
         value::Int
@@ -3235,8 +3243,8 @@ end
     @test eltype(vector_properties) === Float64
     @test get_value(vector_properties, (2, 1)) == (20.0, (2,))
     @test get_value(leaf_properties, ()) == (3.0, ())
-    @test Properties.sum_values(vector_properties, Tuple[]) === 0.0
-    @test Properties.sum_values(vector_properties, SVector{0, Tuple}()) === 0.0
+    @test Properties.sum_values(vector_properties, Tuple[], property_test_pool) === 0.0
+    @test Properties.sum_values(vector_properties, SVector{0, Tuple}(), property_test_pool) === 0.0
     tuple_properties = Properties.GeometryTupleProperties((1.0, vector_properties))
     @test tuple_properties isa Properties.GeometryProperties{Float64}
     @test eltype(tuple_properties) === Float64
@@ -3244,7 +3252,7 @@ end
     @test Properties.sum_values(tuple_properties, [
         (1, 4),
         (2, 2),
-    ]) == 21.0
+    ], property_test_pool) == 21.0
     aggregation_properties = Properties.GeometryTupleProperties((
         Properties.GeometryVectorProperties([1.0, 2.0]),
         10.0,
@@ -3254,18 +3262,18 @@ end
         (1, 2),
         (2, 1),
         (2, 2),
-    ]) == 13.0
-    @test Properties.sum_values(aggregation_properties, Tuple[]) === 0.0
+    ], property_test_pool) == 13.0
+    @test Properties.sum_values(aggregation_properties, Tuple[], property_test_pool) === 0.0
     @test Properties.sum_values(aggregation_properties, [
         (1, 1),
         (1, 1),
         (1, 2),
         (2, 1),
         (2, 2),
-    ]) == 13.0
+    ], property_test_pool) == 13.0
     equal_properties = Properties.GeometryVectorProperties([10.0, 10.0])
-    @test Properties.sum_values(equal_properties, (index for index in [(1,), (2,), (2,)])) == 20.0
-    @test Properties.sum_values(leaf_properties, [(2,), (1,)]) == 3.0
+    @test Properties.sum_values(equal_properties, (index for index in [(1,), (2,), (2,)]), property_test_pool) == 20.0
+    @test Properties.sum_values(leaf_properties, [(2,), (1,)], property_test_pool) == 3.0
     @test_throws ArgumentError get_value(vector_properties, ())
     @test_throws BoundsError get_value(vector_properties, (3,))
     @test_throws ArgumentError Properties.GeometryVectorProperties([
@@ -3291,7 +3299,7 @@ end
     @test pool_properties isa Properties.GeometryProperties{Float64}
     @test Properties.get_value(pool_properties, (2,), fixed_pools.free[1]) == (2.0, (1, 2))
     @test Properties.get_value(pool_properties, (2,), fixed_pools.bound[2]) == (20.0, (2, 2))
-    @test Properties.get_value(pool_properties, (2,)) == (2.0, (1, 2))
+    @test Properties.get_value(pool_properties, (2,), fixed_pools.free[1]) == (2.0, (1, 2))
     @test Properties.sum_values(pool_properties, [(1,), (2,)], fixed_pools.free[2]) == 30.0
     @test Properties.prod_values(pool_properties, [(1,), (2,)], fixed_pools.free[1]) == 2.0
     @test Properties.get_all_values(pool_properties, (1,)) == Set([1.0, 10.0])

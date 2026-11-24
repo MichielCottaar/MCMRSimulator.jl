@@ -16,6 +16,7 @@ module Properties
 
 import StaticArrays: SVector
 import ..Geometries.Internal: FixedGeometry, R1, R2, off_resonance, stick_rate_coefficient
+import ..MolecularPoolsConfig: FixedPool
 
 """
     GlobalProperties(; R1=0, R2=0, off_resonance=0)
@@ -43,14 +44,29 @@ for symbol in (:R1, :R2, :off_resonance)
         function $symbol(
             position::AbstractVector{<:Number},
             geometry::FixedGeometry,
-            global_properties::GlobalProperties=GlobalProperties(),
-            intersection=nothing,
-        )
+            global_properties::GlobalProperties,
+            intersection,
+            pool::P,
+        ) where {P<:FixedPool}
             $symbol(global_properties) + $symbol(
                 geometry,
                 SVector{3, Float64}(position),
+                pool,
                 intersection,
             )
+        end
+
+        function $symbol(
+            position::AbstractVector{<:Number},
+            geometry::FixedGeometry,
+            global_properties::GlobalProperties=GlobalProperties(),
+            intersection=nothing,
+        )
+            isempty(geometry.molecular_pools.free) && throw(ArgumentError(
+                "A free pool is required to evaluate a property at a position",
+            ))
+            $symbol(position, geometry, global_properties, intersection,
+                    first(geometry.molecular_pools.free))
         end
     end
 end

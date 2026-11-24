@@ -49,6 +49,59 @@
         @test deepcopy(mr.Snapshot([spin])).spins[1].status == :stuck
     end
 
+    @testset "Spin pool identity is preserved and constrained" begin
+        fixed = mr.fix(mr.Spheres(radius=1.))
+        free_pool = only(fixed.molecular_pools.free)
+        bound_pool = only(fixed.molecular_pools.bound)
+        @test isnothing(mr.Spin().pool)
+
+        spin = mr.Spin(nsequences=0, pool=free_pool)
+        @test deepcopy(spin).pool === free_pool
+        @test mr.Spin(spin, 1).pool === free_pool
+        @test mr.get_sequence(mr.Spin(spin, 1), 1).pool === free_pool
+
+        simulation = mr.Simulation([], geometry=fixed, diffusivity=1., verbose=false)
+        unconstrained = mr.Spin(nsequences=0, position=[0., 0., 0.])
+        constrained_free = only(mr.Simulations._constrain_snapshot(
+            mr.Snapshot([unconstrained]), simulation,
+        ))
+        @test constrained_free.pool === free_pool
+
+        constrained_bound = only(mr.Simulations._constrain_snapshot(
+            mr.Snapshot([mr.Spin(nsequences=0, pool=bound_pool)]), simulation,
+        ))
+        @test constrained_bound.pool === bound_pool
+        @test fieldtype(typeof(constrained_free), :pool) ==
+            Union{typeof(free_pool), typeof(bound_pool)}
+        @test fieldtype(typeof(mr.Spin()), :pool) === Nothing
+
+        parts = mr.SequenceParts.MultSequencePart(
+            0.1,
+            mr.SequenceParts.SequencePart[],
+            mr.SequenceParts.InstantSequencePart{SVector{0}}([]),
+        )
+        B0s = SVector{0, Float64}()
+        binding_simulation = mr.Simulation(
+            [], geometry=mr.Walls(position=0.), diffusivity=1.,
+            surface_density=1e6, dwell_time=1e4, verbose=false, timestep=0.1,
+        )
+        moving_spin = only(mr.Simulations._constrain_snapshot(
+            mr.Snapshot([mr.Spin(nsequences=0, position=[-0.1, 0., 0.])]),
+            binding_simulation,
+        ))
+        mr.Evolve.draw_step!(
+            moving_spin, binding_simulation, parts, B0s, SVector(0.1, 0., 0.),
+        )
+        @test moving_spin.pool isa mr.MolecularPoolsConfig.FixedBoundPool{1}
+
+        release_simulation = mr.Simulation(
+            [], geometry=mr.Walls(position=0.), diffusivity=1.,
+            surface_density=0., dwell_time=1e-8, verbose=false, timestep=0.1,
+        )
+        mr.Evolve.draw_step!(moving_spin, release_simulation, parts, B0s)
+        @test moving_spin.pool isa mr.MolecularPoolsConfig.FixedFreePool{1}
+    end
+
     @testset "Sorted property-index cache" begin
         internal = mr.Geometries.Internal
         geometry = mr.Spheres(
@@ -66,9 +119,10 @@
         @test length(spin.property_indices) == 4
         @test isconcretetype(eltype(spin.property_indices))
         inside = internal.IsInside(spin.isinside, spin.property_indices)
-        @test internal.R1(fixed, inside) ≈ 0.3
-        @test internal.R2(fixed, inside) ≈ 0.4
-        @test internal.off_resonance(fixed, inside) ≈ 1.1
+        pool = only(fixed.molecular_pools.free)
+        @test internal.R1(fixed, inside, pool) ≈ 0.3
+        @test internal.R2(fixed, inside, pool) ≈ 0.4
+        @test internal.off_resonance(fixed, inside, pool) ≈ 1.1
         @test internal.isinside_fixed(fixed, spin.position).property_indices == spin.property_indices
 
         for copied in (deepcopy(spin), mr.Spin(spin, 2), mr.get_sequence(spin, 1))
@@ -94,7 +148,7 @@
             @test spin.property_indices == sort([
                 internal.to_property_index(fixed.geometry, path) for path in spin.isinside
             ])
-            @test internal.R1(fixed, internal.IsInside(spin.isinside, cache)) ≈ 0.3
+            @test internal.R1(fixed, internal.IsInside(spin.isinside, cache), pool) ≈ 0.3
         end
         @test length(spin.property_indices) == 4
     end

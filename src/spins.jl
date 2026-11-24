@@ -33,6 +33,7 @@ import ..Geometries.User: LiminalGeometry
 import ..Geometries.User.Obstructions: ObstructionGroup, IndexedObstruction
 import ..Methods: get_time, norm_angle
 import ..Properties: GlobalProperties
+import ..MolecularPoolsConfig: FixedPool, FixedFreePool, FixedBoundPool, pool_state_type
 
 const MAX_EMPTY_SPIN_SAMPLING_ATTEMPTS = 100
 import ..Geometries: fix, fix_susceptibility
@@ -122,7 +123,7 @@ Create a new spin with the same position as `reference_spin` with the orientatio
 - [`orientation`](@ref) to get a (`nsequences`x3) matrix with the spin orientations in 3D space
 - [`position`](@ref) to get a length-3 vector with spin location
 """
-mutable struct Spin{N, ST<:AbstractVector{SpinOrientation}, R<:Union{Nothing, Reflection}, I<:Union{Nothing, AbstractVector}, P<:Union{Nothing, AbstractVector}}
+mutable struct Spin{N, ST<:AbstractVector{SpinOrientation}, R<:Union{Nothing, Reflection}, I<:Union{Nothing, AbstractVector}, P<:Union{Nothing, AbstractVector}, PT<:Union{Nothing, FixedPool}}
     position :: SVector{3, Float64}
     orientations :: ST
     reflection :: R
@@ -130,24 +131,39 @@ mutable struct Spin{N, ST<:AbstractVector{SpinOrientation}, R<:Union{Nothing, Re
     isinside :: I
     status :: Symbol
     property_indices :: P
+    pool :: PT
 end
 
-Spin{N, ST, R, I}(position, orientations, reflection, rng, isinside, status=:valid) where {N, ST, R, I} =
-    Spin{N, ST, R, I, Nothing}(position, orientations, reflection, rng, isinside, status, nothing)
+Spin{N, ST, R, I}(position, orientations, reflection, rng, isinside, status=:valid, pool=nothing) where {N, ST, R, I} =
+    Spin{N, ST, R, I, Nothing, typeof(pool)}(position, orientations, reflection, rng, isinside, status, nothing, pool)
 
 static_vector_type(N) = N < 50 ? SVector{N} : Vector
 
-function Spin(position::AbstractArray{<:Real}, orientations::AbstractVector{SpinOrientation}, reflection=nothing, rng::FixedXoshiro=FixedXoshiro(), isinside=nothing, status::Symbol=:valid, property_indices=nothing)
+function Spin(position::AbstractArray{<:Real}, orientations::AbstractVector{SpinOrientation}, reflection=nothing, rng::FixedXoshiro=FixedXoshiro(), isinside=nothing, status::Symbol=:valid, property_indices=nothing, pool::Union{Nothing, FixedPool}=nothing)
     st = static_vector_type(length(orientations)){SpinOrientation}
-    Spin{length(orientations), st, Union{Nothing, Reflection}, typeof(isinside), typeof(property_indices)}(SVector{3, Float64}(position), st(SpinOrientation.(orientations)), reflection, rng, isinside, status, property_indices)
+    Spin{length(orientations), st, Union{Nothing, Reflection}, typeof(isinside), typeof(property_indices), typeof(pool)}(SVector{3, Float64}(position), st(SpinOrientation.(orientations)), reflection, rng, isinside, status, property_indices, pool)
 end
 
-function Spin(;nsequences=1, position=zero(SVector{3,Float64}), longitudinal=1., transverse=0., phase=0., reflection=nothing, rng=FixedXoshiro(), isinside=nothing, status=:valid)
-    base = Spin(SVector{3, Float64}(position), SVector{1}(SpinOrientation(longitudinal, transverse, phase)), reflection, rng, isinside, status)
+function Spin(;nsequences=1, position=zero(SVector{3,Float64}), longitudinal=1., transverse=0., phase=0., reflection=nothing, rng=FixedXoshiro(), isinside=nothing, status=:valid, pool::Union{Nothing, FixedPool}=nothing)
+    base = Spin(SVector{3, Float64}(position), SVector{1}(SpinOrientation(longitudinal, transverse, phase)), reflection, rng, isinside, status, nothing, pool)
     return nsequences == 1 ? base : Spin(base, nsequences)
 end
-Spin(reference_spin::Spin{1}, nsequences::Int) = Spin(reference_spin.position, repeat(reference_spin.orientations, nsequences), reference_spin.reflection, reference_spin.rng, deepcopy(reference_spin.isinside), reference_spin.status, deepcopy(reference_spin.property_indices))
-Spin(reference_spin::Spin{0}, nsequences::Int) = Spin(reference_spin.position, repeat([SpinOrientation()], nsequences), reference_spin.reflection, reference_spin.rng, deepcopy(reference_spin.isinside), reference_spin.status, deepcopy(reference_spin.property_indices))
+function Spin(reference_spin::Spin{1, ST, R, I, P, PT}, nsequences::Int) where {ST, R, I, P, PT}
+    st = static_vector_type(nsequences){SpinOrientation}
+    Spin{nsequences, st, R, I, P, PT}(
+        reference_spin.position, st(repeat(reference_spin.orientations, nsequences)),
+        reference_spin.reflection, reference_spin.rng, deepcopy(reference_spin.isinside),
+        reference_spin.status, deepcopy(reference_spin.property_indices), reference_spin.pool,
+    )
+end
+function Spin(reference_spin::Spin{0, ST, R, I, P, PT}, nsequences::Int) where {ST, R, I, P, PT}
+    st = static_vector_type(nsequences){SpinOrientation}
+    Spin{nsequences, st, R, I, P, PT}(
+        reference_spin.position, st(fill(SpinOrientation(), nsequences)),
+        reference_spin.reflection, reference_spin.rng, deepcopy(reference_spin.isinside),
+        reference_spin.status, deepcopy(reference_spin.property_indices), reference_spin.pool,
+    )
+end
 
 show_helper(io::IO, spin::Spin{0}) = print(io, "with no magnetisation information)")
 show_helper(io::IO, spin::Spin{1}) = print(io, "with $(repr(spin.orientations[1], context=io)))")
@@ -160,12 +176,12 @@ function Base.show(io::IO, spin::Spin)
     show_helper(io, spin)
 end
 
-Base.deepcopy_internal(spin::Spin{N, ST, R, I, P}, stackdict::IdDict) where {N, ST, R, I, P} = Spin{N, ST, R, I, P}(
+Base.deepcopy_internal(spin::Spin{N, ST, R, I, P, PT}, stackdict::IdDict) where {N, ST, R, I, P, PT} = Spin{N, ST, R, I, P, PT}(
     spin.position, map(spin.orientations) do orient 
         Base.deepcopy_internal(orient, stackdict)
     end, Base.deepcopy_internal(spin.reflection, stackdict), spin.rng,
     Base.deepcopy_internal(spin.isinside, stackdict), spin.status,
-    Base.deepcopy_internal(spin.property_indices, stackdict)
+    Base.deepcopy_internal(spin.property_indices, stackdict), spin.pool
 )
 
 function Base.deepcopy_internal(spins::Vector{<:Spin}, stackdict::IdDict)
@@ -296,8 +312,8 @@ end
 
 Extracts the spin orientation corresponding to a specific sequence, where the sequence index uses the order in which the sequences where provided in the `Simulation`.
 """
-function get_sequence(spin::Spin{N, ST, R, I, P}, index) where {N, ST, R, I, P}
-    Spin{1, SVector{1, SpinOrientation}, R, I, P}(
+function get_sequence(spin::Spin{N, ST, R, I, P, PT}, index) where {N, ST, R, I, P, PT}
+    Spin{1, SVector{1, SpinOrientation}, R, I, P, PT}(
         spin.position,
         SVector{1}([spin.orientations[index]]),
         spin.reflection,
@@ -305,6 +321,7 @@ function get_sequence(spin::Spin{N, ST, R, I, P}, index) where {N, ST, R, I, P}
         deepcopy(spin.isinside),
         spin.status,
         deepcopy(spin.property_indices),
+        spin.pool,
     )
 end
 
@@ -317,6 +334,17 @@ Returns the position of the spin particle as a vector of length 3.
 position(s :: Spin) = s.position
 
 const UserGeometry = Union{ObstructionGroup, IndexedObstruction, LiminalGeometry, AbstractVector, Tuple}
+
+function _pool_for_spin(spin::Spin, geometry::FixedGeometry)
+    !isnothing(spin.pool) && return spin.pool
+    pools = geometry.molecular_pools
+    if stuck(spin)
+        isempty(pools.bound) && throw(ArgumentError("A bound pool is required for a stuck spin"))
+        return first(pools.bound)
+    end
+    isempty(pools.free) && throw(ArgumentError("A free pool is required for a moving spin"))
+    first(pools.free)
+end
 
 _is_user_geometry(::Union{ObstructionGroup, IndexedObstruction, LiminalGeometry}) = true
 _is_user_geometry(geometry::AbstractArray) = all(_is_user_geometry, geometry)
@@ -399,35 +427,44 @@ function Snapshot(positions :: AbstractVector{<:AbstractVector{<:Real}}; time ::
     Snapshot(map(p -> Spin(; position=p, kwargs...), positions), time)
 end
 
-function spin_type(geometry::FixedGeometry, nsequences::Integer=1)
+spin_type(geometry::FixedGeometry, nsequences::Integer=1) = spin_type(geometry, Val(nsequences))
+
+function spin_type(geometry::FixedGeometry, ::Val{N}) where {N}
     Spin{
-        nsequences,
-        static_vector_type(nsequences){SpinOrientation},
+        N,
+        static_vector_type(N){SpinOrientation},
         possible_reflection_types(geometry),
         inside_cache_type(geometry),
         property_cache_type(geometry),
+        pool_state_type(geometry.molecular_pools),
     }
 end
 
 function spin_sampling(geometry::FixedGeometry, bounding_box::BoundingBox, volume_density::Number)
+    isempty(geometry.molecular_pools.free) && throw(ArgumentError(
+        "Cannot sample free spins without a configured free pool",
+    ))
     volume_positions, volume_indices = volume_sampling(geometry, bounding_box, volume_density)
-    S = spin_type(geometry, 0)
+    S = spin_type(geometry, Val(0))
     cache_type = inside_cache_type(geometry)
     orientations = static_vector_type(0){SpinOrientation}()
     spins = S[
         S(position, orientations, nothing, FixedXoshiro(), cache_type(indices), :valid,
-          sorted_property_indices(geometry, indices))
+          sorted_property_indices(geometry, indices), first(geometry.molecular_pools.free))
         for (position, indices) in zip(volume_positions, volume_indices)
     ]
 
     surface_positions, intersections = random_surface_positions(geometry, bounding_box, volume_density)
+    !isempty(surface_positions) && isempty(geometry.molecular_pools.bound) && throw(ArgumentError(
+        "Cannot sample bound spins without a configured bound pool",
+    ))
     for (position, intersection) in zip(surface_positions, intersections)
         direction = Random.randn(SVector{3, Float64})
         direction ⋅ intersection.normal < 0 && (direction = -direction)
         reflection = Reflection(intersection, -direction, norm(direction), 0., 0.)
         indices = cache_type(isinside_fixed(geometry, position, intersection).inside_of)
         push!(spins, S(position, orientations, reflection, FixedXoshiro(), indices, :valid,
-                       sorted_property_indices(geometry, indices)))
+                       sorted_property_indices(geometry, indices), first(geometry.molecular_pools.bound)))
     end
     spins
 end
@@ -447,13 +484,14 @@ function _expand_sample(sample::Spin{0}, ::Type{S}; kwargs...) where {S <: Spin}
         deepcopy(sample.isinside),
         sample.status,
         deepcopy(sample.property_indices),
+        sample.pool,
     )
 end
 
 function Snapshot(nspins::Integer, bounding_box=500, geometry=(); time::Real=0., kwargs...)
     if iszero(nspins)
         nseq = get(kwargs, :nsequences, 1)
-        return Snapshot(Spin{nseq, static_vector_type(nseq){SpinOrientation}, Union{Nothing, Reflection}, Nothing, Nothing}[], time)
+        return Snapshot(Spin{nseq, static_vector_type(nseq){SpinOrientation}, Union{Nothing, Reflection}, Nothing, Nothing, Nothing}[], time)
     end
     geometry = geometry isa FixedGeometry ? geometry : fix(geometry)
     bounding_box = BoundingBox(bounding_box)
@@ -478,7 +516,7 @@ function Snapshot(nspins::Integer, bounding_box=500, geometry=(); time::Real=0.,
     end
     samples = Random.shuffle(samples)[1:nspins]
     nsequences = get(kwargs, :nsequences, 1)
-    S = spin_type(geometry, nsequences)
+    S = spin_type(geometry, Val(nsequences))
     Snapshot(map(sample -> _expand_sample(sample, S; kwargs...), samples), time)
 end
 
@@ -487,8 +525,12 @@ Base.show(io::IO, snap::Snapshot{N}) where {N} = print(io, "Snapshot($(length(sn
 
 
 function random_surface_spins(geometry::FixedGeometry, bounding_box::BoundingBox, volume_density::Number; nsequences=1, kwargs...)
-    spins = Spin{nsequences, static_vector_type(nsequences){SpinOrientation}, Union{Nothing, Reflection}, Nothing, Nothing}[]
+    pool = isempty(geometry.molecular_pools.bound) ? nothing : first(geometry.molecular_pools.bound)
+    spins = Spin{nsequences, static_vector_type(nsequences){SpinOrientation}, Union{Nothing, Reflection}, Nothing, Nothing, typeof(pool)}[]
     positions, intersections = random_surface_positions(geometry, bounding_box, volume_density)
+    !isempty(positions) && isempty(geometry.molecular_pools.bound) && throw(ArgumentError(
+        "Cannot create bound spins without a configured bound pool",
+    ))
     for (position, intersection) in zip(positions, intersections)
         use_normal = intersection.normal
         direction = Random.randn(SVector{3, Float64})
@@ -497,7 +539,10 @@ function random_surface_spins(geometry::FixedGeometry, bounding_box::BoundingBox
         end
         displacement = norm(direction)
         reflection = Reflection(intersection, -direction, displacement, 0., 0.)
-        push!(spins, Spin(; position=position, reflection=reflection, nsequences=nsequences, kwargs...))
+        isempty(geometry.molecular_pools.bound) && throw(ArgumentError(
+            "Cannot create bound spins without a configured bound pool",
+        ))
+        push!(spins, Spin(; position=position, reflection=reflection, pool, nsequences=nsequences, kwargs...))
     end
     return spins
 end
@@ -538,7 +583,16 @@ for symbol in (:R1, :R2)
             return $symbol(spins, fg, global_properties)
         end
         function $symbol(spins::AbstractVector{<:Spin}, geometry::FixedGeometry, global_properties::GlobalProperties=GlobalProperties())
-            [$symbol(sp.position, geometry, global_properties, previous_hit(sp.reflection)) for sp in spins]
+            [
+                $symbol(
+                    sp.position,
+                    geometry,
+                    global_properties,
+                    previous_hit(sp.reflection),
+                    _pool_for_spin(sp, geometry),
+                )
+                for sp in spins
+            ]
         end
     end
 end
@@ -568,7 +622,9 @@ function off_resonance(spins::AbstractVector{<:Spin}, geometry, global_propertie
         susc = susceptibility_off_resonance(
             fg, spin.position, previous, inside_state,
         )
-        other = off_resonance(spin.position, fg, global_properties, previous)
+        other = off_resonance(
+            spin.position, fg, global_properties, previous, _pool_for_spin(spin, fg),
+        )
         return (susc, other)
     end
     return get_both_offresonance.(spins)
