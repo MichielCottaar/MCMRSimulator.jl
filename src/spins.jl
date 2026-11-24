@@ -539,9 +539,6 @@ function random_surface_spins(geometry::FixedGeometry, bounding_box::BoundingBox
         end
         displacement = norm(direction)
         reflection = Reflection(intersection, -direction, displacement, 0., 0.)
-        isempty(geometry.molecular_pools.bound) && throw(ArgumentError(
-            "Cannot create bound spins without a configured bound pool",
-        ))
         push!(spins, Spin(; position=position, reflection=reflection, pool, nsequences=nsequences, kwargs...))
     end
     return spins

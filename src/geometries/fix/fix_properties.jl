@@ -293,12 +293,15 @@ function _surface_properties(
             pools.bound,
             pool -> _property_node(
                 group, base_field, category,
-                base_field === :density ? (isnothing(density) ? pool.density : Float64(density)) : getproperty(defaults, base_field),
+                base_field === :density ?
+                    (isnothing(pool.density) ? (isnothing(density) ? 0. : Float64(density)) : pool.density) :
+                    getproperty(defaults, base_field),
                 indices; pool,
             ),
             () -> _property_node(
                 group, base_field, category,
-                base_field === :density ? (isnothing(density) ? 0. : Float64(density)) : getproperty(defaults, base_field),
+                base_field === :density ? (isnothing(density) ? 0. : Float64(density)) :
+                    getproperty(defaults, base_field),
                 indices,
             ),
         )
@@ -353,7 +356,9 @@ function _zero_surface(
         dwell_time_from_free = GeometryLeafProperties(SVector{length(pools.bound), Float64}(ntuple(_ -> Float64(dwell_time), length(pools.bound)))),
         dwell_time_from_bound = GeometryLeafProperties(SVector{length(pools.free), Float64}(ntuple(_ -> Float64(dwell_time), length(pools.free)))),
         density = _pool_tree(pools.bound,
-            pool -> GeometryLeafProperties(isnothing(density) ? pool.density : Float64(density)),
+            pool -> GeometryLeafProperties(
+                isnothing(pool.density) ? (isnothing(density) ? 0. : Float64(density)) : pool.density,
+            ),
             () -> GeometryLeafProperties(isnothing(density) ? 0. : Float64(density))),
         bound_exchange = GeometryLeafProperties(SVector{length(pools.bound), Float64}(ntuple(_ -> 0., length(pools.bound)))),
     )

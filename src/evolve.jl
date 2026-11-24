@@ -686,9 +686,15 @@ function draw_step!(spin::Spin{N}, pool::P, simulation::Simulation{N}, parts::Mu
     history
 end
 
+_pool_diffusivity(simulation, pool::FixedFreePool) =
+    isnothing(pool.diffusivity) ? simulation.diffusivity : pool.diffusivity
+
+_local_diffusivity(simulation, inside, pool::FixedFreePool) =
+    _pool_diffusivity(simulation, pool) * relative_diffusivity(simulation.geometry, inside, pool)
+
 function _start_step!(spin, pool::FixedFreePool, simulation, parts, B0s, test_new_pos, history)
     inside = IsInside(spin.isinside, spin.property_indices)
-    diffusivity = simulation.diffusivity * relative_diffusivity(simulation.geometry, inside, pool)
+    diffusivity = _local_diffusivity(simulation, inside, pool)
     new_pos = if isnothing(test_new_pos)
         displacement = tortuosity_transform(simulation.geometry, inside) *
             (randn(SVector{3, Float64}) .* sqrt(2 * diffusivity * parts.duration))
@@ -720,7 +726,7 @@ function _advance_bound!(spin, pool::P, reflection::R, simulation, parts, B0s,
     spin.pool = free_pool
     spin.reflection = nothing
     inside = IsInside(spin.isinside, spin.property_indices)
-    diffusivity = simulation.diffusivity * relative_diffusivity(simulation.geometry, inside, free_pool)
+    diffusivity = _local_diffusivity(simulation, inside, free_pool)
     new_pos = spin.position + direction(reflection, (1 - fraction) * parts.duration, diffusivity)
     _advance_free!(spin, free_pool, inside, reflection, previous_hit(reflection),
                    simulation, parts, B0s, new_pos, reflection.ratio_displaced,
@@ -748,7 +754,7 @@ function _advance_free!(spin, pool::P, inside::I, reflection::R, phit::H,
         next_reflection = _process_collision!(spin, pool, inside, reflection, collision,
             simulation, parts.duration, new_pos, ratio, diffusivity, fraction, distance)
         next_inside = IsInside(spin.isinside, spin.property_indices)
-        next_diffusivity = simulation.diffusivity * relative_diffusivity(simulation.geometry, next_inside, pool)
+        next_diffusivity = _local_diffusivity(simulation, next_inside, pool)
         spin.position = collision_pos
         isnothing(history) || push!(history, collision_pos)
         budget -= 1

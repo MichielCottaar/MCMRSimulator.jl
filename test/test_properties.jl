@@ -201,7 +201,7 @@ get_value(properties, index) = mr.Geometries.Internal.Properties.get_value(prope
         default_pools = mr.MolecularPools()
         @test length(default_pools.bound) == 1
         @test default_pools.bound[1].name == :bound
-        @test default_pools.bound[1].density == 0.
+        @test default_pools.bound[1].density === nothing
         fixed_default_pools = mr.MolecularPoolsConfig.fix_pools(default_pools)
         @test fixed_default_pools.bound[1] isa mr.MolecularPoolsConfig.FixedBoundPool{1}
         @test fixed_default_pools.free_bound_exchange == ((0.,),)
@@ -419,6 +419,51 @@ get_value(properties, index) = mr.Geometries.Internal.Properties.get_value(prope
         ), pools)
         @test mr.R1([0., 0., 0.], annulus, global_properties, nothing, bound[1]) == 3.
         @test mr.R1([0.75, 0., 0.], annulus, global_properties, nothing, bound[1]) == 5.
+    end
+
+    @testset "Pool diffusivity and density fallbacks" begin
+        pools = mr.MolecularPoolsConfig.MolecularPools(
+            free=[mr.FreePool(:inherit), mr.FreePool(:specific; diffusivity=2., density=3.)],
+            bound=[
+                mr.BoundPool(:bound_inherit),
+                mr.BoundPool(:bound_specific; density=2.),
+                mr.BoundPool(:zero; density=0.),
+            ],
+        )
+        fixed_pools = mr.MolecularPoolsConfig.fix_pools(pools)
+        @test fixed_pools.free[1].diffusivity === nothing
+        @test fixed_pools.free[2].diffusivity == 2.
+        @test fixed_pools.free[1].density === nothing
+        @test fixed_pools.free[2].density == 3.
+        @test fixed_pools.bound[1].density === nothing
+        @test fixed_pools.bound[2].density == 2.
+
+        internal = mr.Geometries.Internal
+        geometry = fix(mr.Spheres(radius=1.), pools; density=4.)
+        intersection = internal.Intersection(
+            0.5, (1,), (1,), SVector(1., 0., 0.), false, false,
+        )
+        @test internal.surface_density(geometry, intersection, geometry.molecular_pools.bound[1]) == 4.
+        @test internal.surface_density(geometry, intersection, geometry.molecular_pools.bound[2]) == 2.
+        @test internal.surface_density(geometry, intersection, geometry.molecular_pools.bound[3]) == 0.
+
+        geometry_with_density = mr.Spheres(radius=1., density_surface=5.)
+        geometry_with_density.density_surface[mr.BoundPool(:bound_inherit)] = 7.
+        fixed_with_density = fix(geometry_with_density, pools; density=4.)
+        @test internal.surface_density(
+            fixed_with_density, intersection, fixed_with_density.molecular_pools.bound[1],
+        ) == 7.
+        @test internal.surface_density(
+            fixed_with_density, intersection, fixed_with_density.molecular_pools.bound[2],
+        ) == 5.
+        free_pool = fixed_pools.free[2]
+        fixed_volume = fix(mr.Spheres(radius=1., volume_density=0.5), fixed_pools)
+        @test internal.volume_density(fixed_volume, internal.IsInside(()), free_pool) == 3.
+        @test internal.volume_density(
+            fixed_volume,
+            internal.IsInside(SVector{1, Tuple{Int}}(((1,),))),
+            free_pool,
+        ) == 1.5
     end
 
     @testset "Inside sampling weights overlapping volume densities" begin

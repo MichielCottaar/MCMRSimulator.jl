@@ -20,6 +20,13 @@ For example, with global `R1=1`, `R1_inside=2`, and `R1_surface=4`, a free spin 
 
 For the off-resonance field there might also be a contribution from the magnetic susceptibility of any [`Cylinders`](@ref), [`Annuli`](@ref), or [`Mesh`](@ref).
 
+## Diffusivity and density
+For a free pool, a specified pool diffusivity replaces the global `Simulation` diffusivity; if it is unspecified, the global value is used. The local `relative_diffusivity` values then multiply this baseline. A bound pool does not diffuse, so its diffusivity is always zero.
+
+Free-pool density is relative to the reference free-water density. Geometry `volume_density` values multiply the pool density, with one contribution from each volume containing the spin.
+
+Surface density keeps its absolute-value fallback behavior. For a bound pool at a surface, the selected value is the first one specified in this order: a pool-specific value on that surface, a general value on that surface, the pool's `BoundPool.density`, or the global `Simulation.surface_density` (zero by default). An explicit zero is a value, not a request to fall back.
+
 There is a subtle difference between setting these parameters for a whole group of spheres at once (`Spheres(..., R2_inside=0.1)`) or for each sphere individually (`Spheres(..., R2_inside=[0.1, 0.1, 0.1])`). The former will increase the `R2` within the whole `Spheres` object uniformly by 0.1. The latter will raise the `R2` within each sphere by 0.1. This means that in the latter case, if the spin is within multiple spheres, it will receive a contribution from each one.
 
 If not set at the global or local level, there will be no longitudinal or transverse relaxation and there will be no off-resonance field.

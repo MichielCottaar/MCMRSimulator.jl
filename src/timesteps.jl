@@ -37,11 +37,16 @@ function TimeStep(;
     isfinite(permeability) && 0 <= permeability <= 1 || throw(ArgumentError(
         "timestep permeability target must be finite and between 0 and 1",
     ))
-    if iszero(diffusivity)
+    free_pool_diffusivities = map(geometry.molecular_pools.free) do pool
+        isnothing(pool.diffusivity) ? Float64(diffusivity) : pool.diffusivity
+    end
+    maximum_pool_diffusivity = isempty(free_pool_diffusivities) ?
+        Float64(diffusivity) : maximum(free_pool_diffusivities)
+    if iszero(maximum_pool_diffusivity)
         return TimeStep(Inf, Inf)
     end
     use_size_scale = isnothing(size_scale) ? Internal.size_scale(geometry) : size_scale
-    maximum_diffusivity = diffusivity * Internal.maximum_relative_diffusivity(geometry)
+    maximum_diffusivity = maximum_pool_diffusivity * Internal.maximum_relative_diffusivity(geometry)
     options = (
             tortuosity * use_size_scale^2 / maximum_diffusivity,
             Internal.max_timestep_sticking(geometry, diffusivity, transfer),

@@ -13,7 +13,8 @@ import .PhysicalGeometries.Transparents: IgnoreOverlapping
 import .InsideViews: InsideView
 import .PhysicalGeometries: get_intersection_params_requires_inside
 import .PhysicalGeometries.Transparents: SizeScaleOverride
-import .Properties: all_property_values, get_value, sum_values, prod_values, additional_product_factor
+import .Properties: all_property_values, get_value, sum_values, prod_values,
+    additional_product_factor
 import .Susceptibility: susceptibility_off_resonance, off_resonance_gradient
 import .RayGridIntersection: ray_grid_intersections
 
@@ -97,22 +98,25 @@ function volume_sampling(
     sample_density::Number,
     ; no_deproject=false,
 )
+    pool = _first_free_pool(fixed_geometry)
+    pool_density = isnothing(pool.density) ? 1. : pool.density
     density_properties = fixed_geometry.volume.volume_density
-    density_values = all_property_values(density_properties)
-    if all(==(1.), density_values)
+    if isone(pool_density) && all(==(1.), all_property_values(density_properties))
         return volume_sampling(
             fixed_geometry.geometry, bounding_box, sample_density;
             no_deproject,
         )
     end
 
-    initial_density_scale = max(1., maximum(density_values; init=1.))
+    initial_density_scale = max(
+        1., pool_density * maximum(all_property_values(density_properties); init=1.),
+    )
     volume_sampling(
         fixed_geometry.geometry,
         bounding_box,
         sample_density;
         no_deproject,
-        density_at_inside=inside -> volume_density(fixed_geometry, IsInside(inside), _first_free_pool(fixed_geometry)),
+        density_at_inside=inside -> volume_density(fixed_geometry, IsInside(inside), pool),
         initial_density_scale,
     )
 end
@@ -130,9 +134,13 @@ volume_sampling(
 )
 
 function inside_sampling(geometry::FixedGeometry, density::Number; kwargs...)
+    pool = _first_free_pool(geometry)
     density_properties = geometry.volume.volume_density
-    density_at_inside = inside -> volume_density(geometry, IsInside(inside), _first_free_pool(geometry))
-    initial_density_scale = max(1., maximum(all_property_values(density_properties); init=1.))
+    density_at_inside = inside -> volume_density(geometry, IsInside(inside), pool)
+    pool_density = isnothing(pool.density) ? 1. : pool.density
+    initial_density_scale = max(
+        1., pool_density * maximum(all_property_values(density_properties); init=1.),
+    )
     inside_sampling(
         geometry.geometry,
         density;
@@ -450,24 +458,28 @@ end
 """Return the largest timestep permitted by local-pool surface-sticking constraints."""
 function max_timestep_sticking(geometry::FixedGeometry, diffusivity::Number, scaling)
     max_coefficient = 0.
-    for (density, dwell, volume_density, relative_diffusivity) in all_property_values(
-            geometry.surface.density,
-            geometry.surface.dwell_time,
-            geometry.volume.volume_density,
-            geometry.volume.relative_diffusivity,
-        )
-        # Check the extracellular pool (unit relative density and diffusivity)
-        # and the volume pool associated with this surface element.
-        max_coefficient = max(
-            max_coefficient,
-            stick_rate_coefficient(density, dwell, diffusivity, 1.),
-            stick_rate_coefficient(
-                density,
-                dwell,
-                diffusivity * relative_diffusivity,
-                volume_density,
-            ),
-        )
+    surface_properties = all_property_values(
+        geometry.surface.density, geometry.surface.dwell_time,
+    )
+    volume_properties = all_property_values(
+        geometry.volume.volume_density, geometry.volume.relative_diffusivity,
+    )
+    for pool in geometry.molecular_pools.free
+        pool_diffusivity = isnothing(pool.diffusivity) ? diffusivity : pool.diffusivity
+        pool_density = isnothing(pool.density) ? 1. : pool.density
+        for (density, dwell) in surface_properties, (volume_density, relative_diffusivity) in volume_properties
+            # Check both the reference-water state and the pool-specific local state.
+            max_coefficient = max(
+                max_coefficient,
+                stick_rate_coefficient(density, dwell, pool_diffusivity, 1.),
+                stick_rate_coefficient(
+                    density,
+                    dwell,
+                    pool_diffusivity * relative_diffusivity,
+                    pool_density * volume_density,
+                ),
+            )
+        end
     end
     iszero(max_coefficient) && return Inf
     scaling / max_coefficient^2
@@ -659,11 +671,12 @@ for symbol in (:relative_diffusivity, :volume_density)
     @eval begin
         """Return the product of the active volume factors, counting each shared leaf once."""
         function $symbol(geometry::FixedGeometry, inside::IsInside, pool::FixedFreePool)
+            pool_density = isnothing(pool.density) ? 1. : pool.density
             # Geometries without enclosed volumes use `Nothing` for their inside cache.
-            isnothing(inside.inside_of) && return 1.
+            isnothing(inside.inside_of) && return pool_density
             property_indices = isnothing(inside.property_indices) ?
                 sorted_property_indices(geometry, inside.inside_of) : inside.property_indices
-            prod_values(geometry.volume.$symbol, property_indices, pool)
+            pool_density * prod_values(geometry.volume.$symbol, property_indices, pool)
         end
 
         function $symbol(geometry::FixedGeometry, position::SVector{3, Float64}, pool::FixedFreePool)

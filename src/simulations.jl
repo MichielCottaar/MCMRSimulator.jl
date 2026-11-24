@@ -187,7 +187,12 @@ function Simulation(
     )
 
     default_properties = GlobalProperties(; R1=R1, R2=R2, off_resonance=off_resonance)
-    if iszero(diffusivity) && length(geometry) > 0
+    maximum_pool_diffusivity = maximum(
+        (isnothing(pool.diffusivity) ? Float64(diffusivity) : pool.diffusivity
+         for pool in geometry.molecular_pools.free);
+        init=Float64(diffusivity),
+    )
+    if iszero(maximum_pool_diffusivity) && length(geometry) > 0
         @warn "Restrictive geometry will have no effect, because the diffusivity is set at zero"
     end
     timestep = timestep isa Number ? TimeStep(timestep, Inf) : TimeStep(; verbose=verbose, diffusivity=diffusivity, geometry=geometry, timestep...)

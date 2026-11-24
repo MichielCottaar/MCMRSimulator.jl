@@ -40,6 +40,35 @@
         @test mean_squared_displacement(0.) == 0.
     end
 
+    @testset "Pool diffusivity overrides global diffusivity multiplicatively" begin
+        nspins = 1000
+        duration = 0.2
+        positions = fill(SVector(0., 0., 0.), nspins)
+
+        function pool_mean_squared_displacement(global_diffusivity, pool_diffusivity, relative_diffusivity)
+            pool = isnothing(pool_diffusivity) ? mr.FreePool(:water) :
+                mr.FreePool(:water; diffusivity=pool_diffusivity)
+            pools = mr.MolecularPoolsConfig.MolecularPools(free=[pool], bound=[])
+            fixed_geometry = mr.Geometries.Fix.fix(
+                mr.Spheres(radius=10., relative_diffusivity=relative_diffusivity), pools,
+            )
+            simulation = mr.Simulation(
+                [], geometry=fixed_geometry, diffusivity=global_diffusivity,
+                timestep=duration, verbose=false,
+            )
+            Random.seed!(9182)
+            evolved = mr.evolve(mr.Snapshot(positions), simulation, duration)
+            mean(
+                sum(abs2, final - initial)
+                for (initial, final) in zip(positions, mr.position.(evolved))
+            )
+        end
+
+        inherited = pool_mean_squared_displacement(0.5, nothing, 1.)
+        overridden = pool_mean_squared_displacement(0.5, 2., 0.25)
+        @test overridden ≈ inherited rtol=0.08
+    end
+
     @testset "Reflection uses accumulated diffusivity-time" begin
         internal = mr.Geometries.Internal
         collision = internal.Intersection(

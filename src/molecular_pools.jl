@@ -92,19 +92,20 @@ function copy_pool_overrides!(destination::PoolSpecificValues, source::PoolSpeci
 end
 
 """
-    FreePool(name; diffusivity=nothing, density=1., R1=nothing, R2=nothing, off_resonance=nothing)
+    FreePool(name; diffusivity=nothing, density=nothing, R1=nothing, R2=nothing, off_resonance=nothing)
 
 Define a free molecular pool. `name` is a unique `Symbol` within a
 [`MolecularPools`](@ref) configuration. `diffusivity=nothing` means use the
 simulation's global diffusivity; otherwise it is an absolute diffusivity in
-μm²/ms. Densities are relative to the reference free-water density.
+μm²/ms. An unspecified density uses the reference free-water density; otherwise
+it is relative to that reference.
 Unspecified MRI properties inherit the corresponding global simulation value;
 explicit values, including zero, replace it.
 """
 mutable struct FreePool
     name::Symbol
     diffusivity::Union{Nothing, Float64}
-    density::Float64
+    density::Union{Nothing, Float64}
     R1::Union{Nothing, Float64}
     R2::Union{Nothing, Float64}
     off_resonance::Union{Nothing, Float64}
@@ -115,28 +116,29 @@ _optional_float(value) = isnothing(value) ? nothing : Float64(value)
 function FreePool(
     name::Symbol;
     diffusivity=nothing,
-    density=1.,
+    density=nothing,
     R1=nothing,
     R2=nothing,
     off_resonance=nothing,
 )
     FreePool(name, isnothing(diffusivity) ? nothing : Float64(diffusivity),
-             Float64(density), _optional_float(R1), _optional_float(R2),
+             _optional_float(density), _optional_float(R1), _optional_float(R2),
              _optional_float(off_resonance))
 end
 FreePool(name::AbstractString; kwargs...) = FreePool(Symbol(name); kwargs...)
 
 """
-    BoundPool(name; density=0., R1=nothing, R2=nothing, off_resonance=nothing)
+    BoundPool(name; density=nothing, R1=nothing, R2=nothing, off_resonance=nothing)
 
 Define a bound molecular pool. Bound pools have zero diffusivity. `density` is
-the surface density in μm relative to the reference free-water density.
+the surface density in μm relative to the reference free-water density. When
+unspecified, it inherits the global `Simulation.surface_density` value.
 Unspecified MRI properties inherit the corresponding global simulation value;
 explicit values, including zero, replace it.
 """
 mutable struct BoundPool
     name::Symbol
-    density::Float64
+    density::Union{Nothing, Float64}
     R1::Union{Nothing, Float64}
     R2::Union{Nothing, Float64}
     off_resonance::Union{Nothing, Float64}
@@ -144,12 +146,12 @@ end
 
 function BoundPool(
     name::Symbol;
-    density=0.,
+    density=nothing,
     R1=nothing,
     R2=nothing,
     off_resonance=nothing,
 )
-    BoundPool(name, Float64(density), _optional_float(R1), _optional_float(R2),
+    BoundPool(name, _optional_float(density), _optional_float(R1), _optional_float(R2),
               _optional_float(off_resonance))
 end
 BoundPool(name::AbstractString; kwargs...) = BoundPool(Symbol(name); kwargs...)
@@ -160,8 +162,8 @@ abstract type FixedPool{I} end
 """Immutable free-pool data whose local index is encoded in its type."""
 struct FixedFreePool{I} <: FixedPool{I}
     name::Symbol
-    diffusivity::Float64
-    density::Float64
+    diffusivity::Union{Nothing, Float64}
+    density::Union{Nothing, Float64}
     R1::Union{Nothing, Float64}
     R2::Union{Nothing, Float64}
     off_resonance::Union{Nothing, Float64}
@@ -170,7 +172,7 @@ end
 """Immutable bound-pool data whose local index is encoded in its type."""
 struct FixedBoundPool{I} <: FixedPool{I}
     name::Symbol
-    density::Float64
+    density::Union{Nothing, Float64}
     R1::Union{Nothing, Float64}
     R2::Union{Nothing, Float64}
     off_resonance::Union{Nothing, Float64}
@@ -302,7 +304,9 @@ function _validate_pool(pool::FreePool)
     values = (pool.density, pool.R1, pool.R2, pool.off_resonance)
     all(value -> isnothing(value) || isfinite(value), values) ||
         throw(ArgumentError("properties of free pool $(pool.name) must be finite when specified"))
-    pool.density >= 0 || throw(ArgumentError("density of free pool $(pool.name) must be nonnegative"))
+    (isnothing(pool.density) || pool.density >= 0) || throw(ArgumentError(
+        "density of free pool $(pool.name) must be nonnegative when specified",
+    ))
     all(value -> isnothing(value) || value >= 0., (pool.R1, pool.R2)) ||
         throw(ArgumentError("R1 and R2 of free pool $(pool.name) must be nonnegative"))
     if !isnothing(pool.diffusivity)
@@ -317,22 +321,22 @@ function _validate_pool(pool::BoundPool)
     values = (pool.density, pool.R1, pool.R2, pool.off_resonance)
     all(value -> isnothing(value) || isfinite(value), values) ||
         throw(ArgumentError("properties of bound pool $(pool.name) must be finite when specified"))
-    pool.density >= 0 || throw(ArgumentError("density of bound pool $(pool.name) must be nonnegative"))
+    (isnothing(pool.density) || pool.density >= 0) || throw(ArgumentError(
+        "density of bound pool $(pool.name) must be nonnegative when specified",
+    ))
     all(value -> isnothing(value) || value >= 0., (pool.R1, pool.R2)) ||
         throw(ArgumentError("R1 and R2 of bound pool $(pool.name) must be nonnegative"))
     nothing
 end
 
 """
-    fix_pools(pools::MolecularPools; diffusivity=3.)
+    fix_pools(pools::MolecularPools)
 
 Validate and convert mutable pool definitions into immutable tuples suitable for
-use in a simulation. Unspecified free-pool diffusivities use `diffusivity`.
+use in a simulation. Unspecified pool values remain unspecified so they can
+inherit the appropriate simulation-wide defaults.
 """
-function fix_pools(pools::MolecularPools; diffusivity=3.)
-    isfinite(diffusivity) && diffusivity >= 0 || throw(ArgumentError(
-        "global diffusivity must be finite and nonnegative",
-    ))
+function fix_pools(pools::MolecularPools)
     names = [pool.name for pool in (pools.free..., pools.bound...)]
     length(unique(names)) == length(names) || throw(ArgumentError(
         "pool names must be unique across free and bound pools",
@@ -351,7 +355,7 @@ function fix_pools(pools::MolecularPools; diffusivity=3.)
     ))
 
     free = Tuple(FixedFreePool{index}(pool.name,
-        something(pool.diffusivity, Float64(diffusivity)), pool.density,
+        pool.diffusivity, pool.density,
         pool.R1, pool.R2, pool.off_resonance) for (index, pool) in enumerate(pools.free))
     bound = Tuple(FixedBoundPool{index}(pool.name, pool.density, pool.R1, pool.R2,
                                        pool.off_resonance) for (index, pool) in enumerate(pools.bound))
