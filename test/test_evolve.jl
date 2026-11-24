@@ -1,4 +1,18 @@
 @testset "test_evolve.jl" begin
+    @testset "Pool MRI values override simulation defaults" begin
+        pools = mr.MolecularPoolsConfig.MolecularPools(
+            free=[mr.FreePool(:water; R1=0.3)],
+            bound=[],
+        )
+        geometry = mr.Geometries.Fix.fix([], pools)
+        simulation = mr.Simulation(
+            build_sequence(1.0); geometry, diffusivity=0., R1=0.8, verbose=false,
+        )
+        initial = mr.Spin(position=[0., 0., 0.], nsequences=1, longitudinal=0.)
+        evolved = only(mr.evolve(initial, simulation, 1.0))
+        @test mr.longitudinal(evolved) ≈ 1 - exp(-0.3)
+    end
+
     @testset "Local diffusivity scales free displacement" begin
         nspins = 3000
         duration = 0.2

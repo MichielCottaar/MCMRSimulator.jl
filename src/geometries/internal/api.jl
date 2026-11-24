@@ -704,7 +704,7 @@ for symbol in (:R1, :R2, :off_resonance)
         ) where {P<:FixedPool}
             property_indices = isnothing(inside.property_indices) ?
                 sorted_property_indices(geometry, inside.inside_of) : inside.property_indices
-            volume = pool isa FixedFreePool ? sum_values(geometry.volume.$symbol, property_indices, pool) : 0.0
+            volume = sum_values(geometry.volume.$symbol, property_indices, pool)
             surface = isnothing(intersection) || pool isa FixedFreePool ? 0.0 :
                 first(get_value(geometry.surface.$symbol, intersection.property_indices, pool))
             volume + surface

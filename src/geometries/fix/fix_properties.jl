@@ -93,20 +93,25 @@ function _same_property_tree(a::GeometryTupleProperties, b::GeometryTuplePropert
         all(_same_property_tree(x, y) for (x, y) in zip(a.properties, b.properties))
 end
 function _same_property_tree(a::GeometryPoolProperties, b::GeometryPoolProperties)
-    length(a.properties) == length(b.properties) &&
+    a.family === b.family && a.free_count == b.free_count &&
+        length(a.properties) == length(b.properties) &&
         all(_same_property_tree(x, y) for (x, y) in zip(a.properties, b.properties))
 end
 _same_property_tree(::GeometryProperties, ::GeometryProperties) = false
 
-function _pool_tree(pools, make_child, default_child)
+function _pool_tree(pools, make_child, default_child; family=:either, free_count=0)
     isempty(pools) && return default_child()
+    if family === :either
+        family = first(pools) isa FixedFreePool ? :free : :bound
+    end
     children = Tuple(make_child(pool) for pool in pools)
     all(child -> _same_property_tree(first(children), child), Base.tail(children)) ?
-        first(children) : GeometryPoolProperties(children)
+        first(children) : GeometryPoolProperties(children; family, free_count)
 end
 
-function _select_pool_tree(tree::GeometryPoolProperties, pool)
-    _select_pool_tree(tree.properties[pool_index(pool)], pool)
+function _select_pool_tree(tree::GeometryPoolProperties{S, P, F, NF}, pool) where {S, P, F, NF}
+    index = F === :both && pool isa FixedBoundPool ? NF + pool_index(pool) : pool_index(pool)
+    _select_pool_tree(tree.properties[index], pool)
 end
 _select_pool_tree(tree::GeometryVectorProperties, pool) = GeometryVectorProperties([
     _select_pool_tree(child, pool) for child in tree.properties
@@ -119,7 +124,7 @@ _select_pool_tree(tree::GeometryProperties, pool) = tree
 function _pool_family(field_name::Symbol, category::Symbol)
     field_name === :geometry_id && return nothing
     if category in (:inside, :inner_volume, :outer_volume)
-        return :free
+        return field_name in (:R1, :R2, :off_resonance) ? :both : :free
     end
     field_name in (:R1, :R2, :off_resonance, :density, :bound_exchange,
                    :dwell_time_from_bound) && return :bound
@@ -130,12 +135,13 @@ end
 
 function pool_vector_properties(children, pools::FixedMolecularPools, family)
     family === nothing && return GeometryVectorProperties(children)
-    family_pools = getproperty(pools, family)
+    family_pools = family === :both ? (pools.free..., pools.bound...) : getproperty(pools, family)
     isempty(family_pools) && return GeometryVectorProperties(children)
     _pool_tree(
         family_pools,
         pool -> GeometryVectorProperties([_select_pool_tree(child, pool) for child in children]),
         () -> GeometryVectorProperties(children),
+        ; family, free_count=length(pools.free),
     )
 end
 
@@ -201,7 +207,7 @@ function _validate_pool_reference(field_value, key, pools::FixedMolecularPools)
             ((key[1] in free_names && key[2] in bound_names) ||
              (key[2] in free_names && key[1] in bound_names))
     elseif field_name in (:R1, :R2, :off_resonance)
-        key isa Symbol && (volume_category ? key in free_names : key in bound_names)
+        key isa Symbol && (volume_category ? key in union(free_names, bound_names) : key in bound_names)
     elseif field_name in (:relative_diffusivity, :volume_density) ||
            (field_value.field.per_volume && !field_value.field.per_surface) || volume_category
         key isa Symbol && key in free_names
@@ -236,12 +242,15 @@ end
 function _volume_properties(group, category::Symbol, pools::FixedMolecularPools; indices=nothing)
     ordinary_fields = filter(!=(:free_exchange), _volume_fields)
     values = map(ordinary_fields) do field_name
+        is_mri_field = field_name in (:R1, :R2, :off_resonance)
+        field_pools = is_mri_field ? (pools.free..., pools.bound...) : pools.free
         _pool_tree(
-            pools.free,
+            field_pools,
             pool -> _property_node(
                 group, field_name, category, _volume_default(field_name), indices; pool,
             ),
             () -> _property_node(group, field_name, category, _volume_default(field_name), indices),
+            ; family=is_mri_field ? :both : :free, free_count=length(pools.free),
         )
     end
     exchange = _pair_property_tree(
@@ -520,7 +529,9 @@ function _annulus_volume_property(group, field::Symbol, pools::FixedMolecularPoo
         end, () -> GeometryTupleProperties((inner, outer)))
     end
 
-    _pool_tree(pools.free, pool -> begin
+    is_mri_field = field in (:R1, :R2, :off_resonance)
+    field_pools = is_mri_field ? (pools.free..., pools.bound...) : pools.free
+    _pool_tree(field_pools, pool -> begin
         inner = _property_values(group, field, :inner_volume, _volume_default(field); pool)
         outer = _property_values(group, field, :outer_volume, _volume_default(field); pool)
         correction = field in _volume_factor_fields ?
@@ -532,7 +543,7 @@ function _annulus_volume_property(group, field::Symbol, pools::FixedMolecularPoo
         correction = field in _volume_factor_fields ?
             _inner_volume_factor.(inner, outer, field) : inner .- outer
         GeometryTupleProperties((_property_node(correction), _property_node(outer)))
-    end)
+    end; family=is_mri_field ? :both : :free, free_count=length(pools.free))
 end
 
 function fix_properties(

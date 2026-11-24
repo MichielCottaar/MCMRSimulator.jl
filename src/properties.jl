@@ -48,7 +48,7 @@ for symbol in (:R1, :R2, :off_resonance)
             intersection,
             pool::P,
         ) where {P<:FixedPool}
-            $symbol(global_properties) + $symbol(
+            (isnothing(pool.$symbol) ? $symbol(global_properties) : pool.$symbol) + $symbol(
                 geometry,
                 SVector{3, Float64}(position),
                 pool,

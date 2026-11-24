@@ -38,10 +38,14 @@ function relax!(spin::Spin{N}, pool::FixedPool, new_pos::NewPosType, simulation:
         Internal.isinside_fixed(simulation.geometry, mean_pos, previous) :
         Internal.IsInside(spin.isinside, spin.property_indices)
     props = (
-        R1 = simulation.properties.R1 + pool.R1 + Internal.R1(simulation.geometry, inside, pool, previous),
-        R2 = simulation.properties.R2 + pool.R2 + Internal.R2(simulation.geometry, inside, pool, previous),
-        off_resonance = simulation.properties.off_resonance +
-            pool.off_resonance + Internal.off_resonance(simulation.geometry, inside, pool, previous),
+        R1 = (isnothing(pool.R1) ? simulation.properties.R1 : pool.R1) +
+             Internal.R1(simulation.geometry, inside, pool, previous),
+        R2 = (isnothing(pool.R2) ? simulation.properties.R2 : pool.R2) +
+             Internal.R2(simulation.geometry, inside, pool, previous),
+        off_resonance = (
+            isnothing(pool.off_resonance) ? simulation.properties.off_resonance : pool.off_resonance
+        ) +
+            Internal.off_resonance(simulation.geometry, inside, pool, previous),
     )
 
     off_resonance_unscaled = if new_pos isa SVector

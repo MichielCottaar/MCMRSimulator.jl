@@ -6,6 +6,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 ### Changed
 - Rather than accepting any geometry, `Subset` is now limited to subsets of the simulated geometry. This ensures accuracy of the returned subsets.
+- For bound pools the MRI property values (`R1`, `R2`, and `off_resonance`) now include the contributions from enclosing volumes in addition to the contribution from the surface itself.
 ## [v1.2.0]
 ### Added
 - 2D plotting support using a `PlotPlane` is added for `BendyCylinder`, meshes and spheres (and any future objects that can be converted into a mesh).

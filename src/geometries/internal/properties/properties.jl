@@ -1,7 +1,7 @@
 """MRI-property storage and lookup for physical geometries."""
 module Properties
 
-import ....MolecularPoolsConfig: FixedPool
+import ....MolecularPoolsConfig: FixedPool, FixedFreePool, FixedBoundPool
 
 """
 MRI properties assigned to obstructions or groups of obstructions of type `S`.
@@ -22,9 +22,11 @@ struct GeometryTupleProperties{S, P<:Tuple} <: GeometryProperties{S}
     properties::P
 end
 
-"""Select a pool-specific property tree using the index encoded in `FixedPool`."""
-struct GeometryPoolProperties{S, P<:Tuple} <: GeometryProperties{S}
+"""Select a property tree by pool family and the pool's family-local index."""
+struct GeometryPoolProperties{S, P<:Tuple, F, NF} <: GeometryProperties{S}
     properties::P
+    family::Symbol
+    free_count::Int
 end
 
 function _as_properties(value)
@@ -56,7 +58,10 @@ function GeometryTupleProperties(properties::Tuple)
     GeometryTupleProperties{S, typeof(properties)}(properties)
 end
 
-function GeometryPoolProperties(properties::Tuple)
+function GeometryPoolProperties(properties::Tuple; family=:either, free_count=0)
+    family in (:either, :free, :bound, :both) || throw(ArgumentError(
+        "pool property family must be :either, :free, :bound, or :both",
+    ))
     children = map(_as_properties, properties)
     isempty(children) && throw(ArgumentError("cannot infer a property type from an empty pool tuple"))
     S = eltype(first(children))
@@ -64,7 +69,10 @@ function GeometryPoolProperties(properties::Tuple)
     all(eltype(property) === S for property in children) || throw(ArgumentError(
         "all pool property children must have the same concrete value type",
     ))
-    GeometryPoolProperties{S, typeof(children)}(children)
+    family === :both && !(0 <= free_count <= length(children)) && throw(ArgumentError(
+        "free pool count must fit within the combined pool property tuple",
+    ))
+    GeometryPoolProperties{S, typeof(children), family, free_count}(children, family, free_count)
 end
 
 """Build the property-tree node storing source obstruction IDs."""
@@ -82,9 +90,20 @@ end
 
 get_value(properties::GeometryLeafProperties, ::Tuple, ::Union{Nothing, FixedPool}) = (properties.value, ())
 
-function get_value(properties::GeometryPoolProperties, index::Tuple, pool::FixedPool{I}) where {I}
-    value, consumed = get_value(properties.properties[I], index, pool)
-    value, (I, consumed...)
+function _pool_property_index(::GeometryPoolProperties{S, P, F}, ::FixedFreePool{I}) where {S, P, F, I}
+    F === :bound && throw(ArgumentError("free pool used with bound-only geometry properties"))
+    I
+end
+
+function _pool_property_index(properties::GeometryPoolProperties{S, P, F, NF}, ::FixedBoundPool{I}) where {S, P, F, NF, I}
+    F === :free && throw(ArgumentError("bound pool used with free-only geometry properties"))
+    F === :both ? NF + I : I
+end
+
+function get_value(properties::GeometryPoolProperties, index::Tuple, pool::FixedPool)
+    pool_index = _pool_property_index(properties, pool)
+    value, consumed = get_value(properties.properties[pool_index], index, pool)
+    value, (pool_index, consumed...)
 end
 
 get_value(::GeometryPoolProperties, ::Tuple, ::Nothing) = throw(ArgumentError(
@@ -115,8 +134,8 @@ function get_all_values(properties::GeometryPoolProperties, index::Tuple)
     ))
 end
 
-get_all_values(properties::GeometryPoolProperties, index::Tuple, ::FixedPool{I}) where {I} =
-    get_all_values(properties.properties[I], index)
+get_all_values(properties::GeometryPoolProperties, index::Tuple, pool::FixedPool) =
+    get_all_values(properties.properties[_pool_property_index(properties, pool)], index)
 
 """Combine each distinct property-tree leaf once for the requested pool."""
 function _combine_values(combine, initial, properties::GeometryProperties, indices, pool::Union{Nothing, FixedPool})
@@ -182,8 +201,14 @@ function _all_property_values(properties::Tuple)
 
     if all(property -> property isa GeometryPoolProperties || property isa GeometryLeafProperties, properties)
         pool_properties = filter(property -> property isa GeometryPoolProperties, properties)
-        length_properties = length(first(pool_properties).properties)
-        all(length(property.properties) == length_properties for property in pool_properties) ||
+        first_pool_properties = first(pool_properties)
+        length_properties = length(first_pool_properties.properties)
+        all(
+            property.family === first_pool_properties.family &&
+            property.free_count == first_pool_properties.free_count &&
+            length(property.properties) == length_properties
+            for property in pool_properties
+        ) ||
             throw(ArgumentError("pool property structures must have matching lengths"))
         return Iterators.flatten(
             (

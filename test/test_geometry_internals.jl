@@ -1746,12 +1746,12 @@ end
     @test GI.R1(mri_geometry, inside_second, free_mri_pool) == 2.0
     @test GI.R2(mri_geometry, inside_second, free_mri_pool) == 4.0
     @test GI.off_resonance(mri_geometry, inside_second, free_mri_pool) == 6.0
-    @test GI.R1(mri_geometry, inside_second, bound_mri_pool) == 0.0
-    @test GI.R2(mri_geometry, inside_second, bound_mri_pool) == 0.0
-    @test GI.off_resonance(mri_geometry, inside_second, bound_mri_pool) == 0.0
-    @test GI.R1(mri_geometry, inside_second, bound_mri_pool, mri_intersection) == 20.0
-    @test GI.R2(mri_geometry, inside_second, bound_mri_pool, mri_intersection) == 40.0
-    @test GI.off_resonance(mri_geometry, inside_second, bound_mri_pool, mri_intersection) == 60.0
+    @test GI.R1(mri_geometry, inside_second, bound_mri_pool) == 2.0
+    @test GI.R2(mri_geometry, inside_second, bound_mri_pool) == 4.0
+    @test GI.off_resonance(mri_geometry, inside_second, bound_mri_pool) == 6.0
+    @test GI.R1(mri_geometry, inside_second, bound_mri_pool, mri_intersection) == 22.0
+    @test GI.R2(mri_geometry, inside_second, bound_mri_pool, mri_intersection) == 44.0
+    @test GI.off_resonance(mri_geometry, inside_second, bound_mri_pool, mri_intersection) == 66.0
 
     scalar_mri_geometry = mr.fix(mr.Spheres(
         radius=[1.0, 2.0],
@@ -1763,6 +1763,7 @@ end
     @test GI.R1(scalar_mri_geometry, inside_both, first(scalar_mri_geometry.molecular_pools.free)) == 3.0
     @test GI.R2(scalar_mri_geometry, inside_both, first(scalar_mri_geometry.molecular_pools.free)) == 4.0
     @test GI.off_resonance(scalar_mri_geometry, inside_both, first(scalar_mri_geometry.molecular_pools.free)) == 5.0
+    @test GI.R1(mri_geometry, inside_both, bound_mri_pool) == 3.0
 
     @test GI.R1(mri_geometry, SVector(0.0, 0.0, 0.0), free_mri_pool) == 3.0
 

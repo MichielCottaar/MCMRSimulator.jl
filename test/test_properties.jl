@@ -352,8 +352,15 @@ get_value(properties, index) = mr.Geometries.Internal.Properties.get_value(prope
         invalid_pair_geometry.free_exchange[(water, membrane)] = 1.
         @test_throws ArgumentError mr.fix(invalid_pair_geometry, molecular_pools)
 
+        bound_volume_geometry = mr.Spheres(radius=1.)
+        bound_volume_geometry.R1_inside[membrane] = 1.
+        fixed_bound_volume = mr.fix(bound_volume_geometry, fixed_pools)
+        @test first(mr.Geometries.Internal.Properties.get_value(
+            fixed_bound_volume.volume.R1, (), fixed_pools.bound[1],
+        )) == 1.
+
         invalid_volume_pool = mr.Spheres(radius=1.)
-        invalid_volume_pool.R1_inside[membrane] = 1.
+        invalid_volume_pool.R1_inside[mr.BoundPool(:not_configured)] = 1.
         @test_throws ArgumentError mr.fix(invalid_volume_pool, molecular_pools)
 
         invalid_surface_pool = mr.Spheres(radius=1.)
@@ -363,6 +370,55 @@ get_value(properties, index) = mr.Geometries.Internal.Properties.get_value(prope
         invalid_collision_pool = mr.Spheres(radius=1.)
         invalid_collision_pool.relaxation[membrane] = 1.
         @test_throws ArgumentError mr.fix(invalid_collision_pool, molecular_pools)
+    end
+
+    @testset "Pool MRI baseline overrides and additive geometry contributions" begin
+        pools = mr.MolecularPoolsConfig.MolecularPools(
+            free=[
+                mr.FreePool(:inherits),
+                mr.FreePool(:specified; R1=10., R2=11., off_resonance=12.),
+                mr.FreePool(:zero; R1=0.),
+            ],
+            bound=[
+                mr.BoundPool(:bound),
+                mr.BoundPool(:specified_bound; R1=20., R2=21., off_resonance=22.),
+            ],
+        )
+        geometry = fix(mr.Spheres(
+            radius=1.,
+            R1_inside=2., R1_surface=4.,
+            R2_inside=3., R2_surface=5.,
+            off_resonance_inside=7., off_resonance_surface=9.,
+        ), pools)
+        global_properties = mr.GlobalProperties(R1=1., R2=2., off_resonance=3.)
+        internal = mr.Geometries.Internal
+        outside_surface = internal.Intersection(
+            0.5, (1,), (1,), SVector(1., 0., 0.), false, false,
+        )
+        inside_surface = internal.Intersection(
+            0.5, (1,), (1,), SVector(1., 0., 0.), true, false,
+        )
+
+        free = geometry.molecular_pools.free
+        bound = geometry.molecular_pools.bound
+        @test mr.R1([2., 0., 0.], geometry, global_properties, nothing, free[1]) == 1.
+        @test mr.R1([0., 0., 0.], geometry, global_properties, nothing, free[1]) == 3.
+        @test mr.R1([2., 0., 0.], geometry, global_properties, outside_surface, bound[1]) == 5.
+        @test mr.R1([0., 0., 0.], geometry, global_properties, inside_surface, bound[1]) == 7.
+
+        # Explicit pool values replace global values, including an explicit zero.
+        @test mr.R1([2., 0., 0.], geometry, global_properties, nothing, free[2]) == 10.
+        @test mr.R1([0., 0., 0.], geometry, global_properties, nothing, free[2]) == 12.
+        @test mr.R1([0., 0., 0.], geometry, global_properties, nothing, free[3]) == 2.
+        @test mr.R1([0., 0., 0.], geometry, global_properties, inside_surface, bound[2]) == 26.
+        @test mr.R2([0., 0., 0.], geometry, global_properties, inside_surface, bound[2]) == 29.
+        @test mr.off_resonance([0., 0., 0.], geometry, global_properties, inside_surface, bound[2]) == 38.
+
+        annulus = fix(mr.Annuli(
+            inner=0.5, outer=1., R1_inner_volume=2., R1_outer_volume=4.,
+        ), pools)
+        @test mr.R1([0., 0., 0.], annulus, global_properties, nothing, bound[1]) == 3.
+        @test mr.R1([0.75, 0., 0.], annulus, global_properties, nothing, bound[1]) == 5.
     end
 
     @testset "Inside sampling weights overlapping volume densities" begin
