@@ -136,6 +136,45 @@ end
         select(mesh, BoundingBoxes.InternalBoundingBox(; half_size=[0.1, 0.1, 0.1], center=[3., 3., 3.])),
     )
     @test GI.PhysicalGeometries.finalise!(grid, spheres) === grid
+
+    # Grid collision result types follow the original geometry, not the
+    # abstract cell-payload storage type.
+    typed_grid = GI.PhysicalGeometries.Grids.Grid(spheres; resolution=2.0)
+    GI.PhysicalGeometries.finalise!(typed_grid)
+    sphere_hit_type = Tuple{Int, Bool, Float64}
+    @test typeof(typed_grid).parameters[4] === sphere_hit_type
+    @test only(Base.return_types(
+        GI.PhysicalGeometries.find_intersection,
+        Tuple{typeof(typed_grid), typeof(start), typeof(destination), Nothing, Nothing},
+    )) === Union{Nothing, sphere_hit_type}
+    @test GI.PhysicalGeometries.find_intersection(
+        typed_grid, start, SVector(0., 0., 0.), nothing, nothing,
+    ) isa sphere_hit_type
+
+    heterogeneous_geometry = GeometryTuple{3}((
+        BaseObstructions.Sphere(0.5),
+        Shift(mesh, [4., 0., 0.]),
+    ))
+    heterogeneous_grid = GI.PhysicalGeometries.Grids.Grid(
+        heterogeneous_geometry; resolution=2.0,
+    )
+    GI.PhysicalGeometries.finalise!(heterogeneous_grid)
+    heterogeneous_hit_type = Union{
+        Tuple{Int, Bool, Float64},
+        Tuple{Int, Int, Bool, Float64},
+    }
+    @test typeof(heterogeneous_grid).parameters[4] === heterogeneous_hit_type
+    @test only(Base.return_types(
+        GI.PhysicalGeometries.find_intersection,
+        Tuple{typeof(heterogeneous_grid), typeof(start), typeof(destination), Nothing, Nothing},
+    )) === Union{Nothing, heterogeneous_hit_type}
+    @test GI.PhysicalGeometries.find_intersection(
+        heterogeneous_grid, SVector(-2., 0., 0.), SVector(0., 0., 0.), nothing, nothing,
+    ) isa Tuple{Int, Bool, Float64}
+    @test GI.PhysicalGeometries.find_intersection(
+        heterogeneous_grid, SVector(4.2, 0.2, -1.), SVector(4.2, 0.2, 0.1), nothing, nothing,
+    ) isa Tuple{Int, Int, Bool, Float64}
+
     @test isassigned(grid.geometries, lastindex(grid.geometries))
     @test GI.PhysicalGeometries.Groups.indices(grid.geometries[1, 1, 1]) == [1]
     @test GI.PhysicalGeometries.Groups.indices(grid.geometries[2, 1, 1]) == [2]

@@ -2,7 +2,7 @@
 module Grids
 
 import StaticArrays: SVector
-import ..PhysicalGeometries: PhysicalGeometry, InternalBoundingBox, number_of_leaves
+import ..PhysicalGeometries: PhysicalGeometry, InternalBoundingBox, number_of_leaves, intersection_type
 import ..PhysicalGeometries: find_intersection, inside_indices, inside_indices_eltype, finalise!
 import ..PhysicalGeometries: inside_sampling_per_obstruction
 import ..PhysicalGeometries: filter_bounding_box, rewrap, has_equivalent_wrapper
@@ -40,13 +40,13 @@ cell's filtered geometry to its normal query methods. For periodic geometries,
 place the grid inside `Repeat`. Set `debug=true` to collect per-instance debug
 metrics.
 """
-struct Grid{N, P<:PhysicalGeometry{N}, D} <: Transparent{N, P}
+struct Grid{N, P<:PhysicalGeometry{N}, D, H} <: Transparent{N, P}
     geometry::P
     grid::IntersectionGrid{N}
     user_resolution::Union{Nothing, Float64}
 end
 
-function Base.show(io::IO, ::Type{Grid{N, P, D}}) where {N, P, D}
+function Base.show(io::IO, ::Type{Grid{N, P, D, H}}) where {N, P, D, H}
     print(io, "Grid{")
     show(io, P)
     print(io, "}")
@@ -58,7 +58,19 @@ function Grid(geometry::P; resolution=nothing, debug=false) where {N, P<:Physica
     nleaves = number_of_leaves(geometry)
     nleaves > 0 || throw(ArgumentError("cannot construct a Grid around a geometry without leaves"))
     grid = IntersectionGrid(bounding_box, nleaves; resolution)
-    Grid{N, P, debug}(geometry, grid, resolution)
+    hit_type = _append_collision_result_type(intersection_type(P))
+    Grid{N, P, debug, hit_type}(geometry, grid, resolution)
+end
+
+function _append_collision_result_type(index_type)
+    index_types = index_type === Union{} ? () :
+        index_type isa Union ? Base.uniontypes(index_type) : (index_type,)
+    isempty(index_types) && return Tuple{Bool, Float64}
+    result_types = map(index_types) do index
+        index <: Tuple || throw(ArgumentError("intersection_type must be a tuple type, got $index"))
+        Tuple{index.parameters..., Bool, Float64}
+    end
+    length(result_types) == 1 ? first(result_types) : Core.apply_type(Union, result_types...)
 end
 
 function finalise!(wrapper::Grid{N}) where {N}
@@ -75,7 +87,7 @@ function finalise!(wrapper::Grid{N}) where {N}
     nothing
 end
 
-DebugCounters.debug_mode(::Grid{N, P, D}) where {N, P, D} = D
+DebugCounters.debug_mode(::Grid{N, P, D, H}) where {N, P, D, H} = D
 rewrap(wrapper::Grid{N}, geometry::PhysicalGeometry{N}) where {N} =
     Grid(geometry; resolution=wrapper.user_resolution, debug=DebugCounters.debug_mode(wrapper))
 has_equivalent_wrapper(first::Grid{N}, second::Grid{N}) where {N} =
@@ -153,13 +165,13 @@ function _earlier_hit(hit, best)
 end
 
 function find_intersection(
-    geometry::Grid{N},
+    geometry::Grid{N, P, D, H},
     start::SVector{N, Float64},
     destination::SVector{N, Float64},
     previous_hit=nothing,
     inside=nothing,
     candidate::Union{Nothing, Tuple}=nothing,
-) where {N}
+) where {N, P, D, H}
     isnothing(candidate) || throw(ArgumentError("Grid requires an unrestricted incoming candidate"))
     _require_finalised(geometry.grid)
     if iszero(destination - start)
@@ -190,7 +202,9 @@ function find_intersection(
     )
 end
 
-function _find_intersection_candidates(geometry, start, destination, previous_hit, inside, candidates)
+function _find_intersection_candidates(
+    geometry::Grid{N, P, D, H}, start, destination, previous_hit, inside, candidates,
+) where {N, P, D, H}
     best = nothing
     if DebugCounters.debug_mode(geometry)
         ncandidates = 0
@@ -206,7 +220,7 @@ function _find_intersection_candidates(geometry, start, destination, previous_hi
                 prev_entry_time = entry_time
             end
         end
-        hit = find_intersection(cell_geometry, start, destination, previous_hit, inside)
+        hit = find_intersection(cell_geometry, start, destination, previous_hit, inside)::Union{Nothing, H}
         if !isnothing(hit) && _earlier_hit(hit, best)
             best = hit
         end
