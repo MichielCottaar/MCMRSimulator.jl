@@ -667,6 +667,7 @@ end
 
 
 function draw_step!(spin::Spin{N}, simulation::Simulation{N}, parts::MultSequencePart{N}, B0s::AbstractVector{Float64}, test_new_pos=nothing) where {N}
+    spin.status == :valid || return
     pool = spin.pool
     isnothing(pool) && throw(ArgumentError(
         "spin must be assigned a fixed pool before it can be evolved",
@@ -676,152 +677,142 @@ end
 
 function draw_step!(spin::Spin{N}, pool::P, simulation::Simulation{N}, parts::MultSequencePart{N}, B0s::AbstractVector{Float64}, test_new_pos=nothing) where {N, P<:FixedPool}
     spin.status == :valid || return
-    if ~isnothing(test_new_pos)
-        all_positions = [spin.position]
-    end
-    timestep = parts.duration
-    if iszero(timestep)
-        if ~isnothing(test_new_pos)
-            return all_positions
-        else
-            return
-        end
-    end
-    current_pos = spin.position
-    is_stuck = stuck(spin)
-    fraction_timestep = 0.
-
-    found_solution = false
+    history = isnothing(test_new_pos) ? nothing : [spin.position]
+    iszero(parts.duration) && return history
     @spin_rng spin begin
-        if !stuck(spin)
-            inside = IsInside(spin.isinside, spin.property_indices)
-            local_diffusivity = simulation.diffusivity * relative_diffusivity(simulation.geometry, inside, pool)
-            if isnothing(test_new_pos)
-                rand_base_vec = randn(SVector{3, Float64})
-                displacement = tortuosity_transform(simulation.geometry, inside) *
-                    (rand_base_vec .* sqrt(2 * local_diffusivity * timestep))
-                new_pos = current_pos + displacement
-            else
-                new_pos = SVector{3, Float64}(test_new_pos)
-            end
-            distance = norm(new_pos - current_pos)
-            ratio_displaced = iszero(distance) ?
-                0.0 : distance / sqrt(2 * local_diffusivity * timestep)
-            segment_diffusivity = local_diffusivity
-            reflection = nothing
-            phit = nothing
+        _start_step!(spin, pool, simulation, parts, B0s, test_new_pos, history)
+    end
+    isnothing(history) || push!(history, spin.position)
+    history
+end
+
+function _start_step!(spin, pool::FixedFreePool, simulation, parts, B0s, test_new_pos, history)
+    inside = IsInside(spin.isinside, spin.property_indices)
+    diffusivity = simulation.diffusivity * relative_diffusivity(simulation.geometry, inside, pool)
+    new_pos = if isnothing(test_new_pos)
+        displacement = tortuosity_transform(simulation.geometry, inside) *
+            (randn(SVector{3, Float64}) .* sqrt(2 * diffusivity * parts.duration))
+        spin.position + displacement
+    else
+        SVector{3, Float64}(test_new_pos)
+    end
+    distance = norm(new_pos - spin.position)
+    ratio = iszero(distance) ? 0. : distance / sqrt(2 * diffusivity * parts.duration)
+    _advance_free!(spin, pool, inside, nothing, nothing, simulation, parts, B0s,
+                   new_pos, ratio, diffusivity, 0., 1000000, history)
+end
+
+function _start_step!(spin, pool::FixedBoundPool, simulation, parts, B0s, test_new_pos, history)
+    _advance_bound!(spin, pool, spin.reflection, simulation, parts, B0s, 0., 1000000, history)
+end
+
+function _advance_bound!(spin, pool::P, reflection::R, simulation, parts, B0s,
+                         fraction, budget, history) where {P<:FixedBoundPool, R<:Reflection}
+    budget <= 0 && return _exhaust_step!(spin)
+    residence = -log(rand()) * first(dwell_time_from_bound(
+        simulation.geometry, previous_hit(reflection), pool,
+    )) / parts.duration
+    relax!(spin, pool, reflection.inside, simulation, parts, fraction,
+           min(1., fraction + residence), B0s)
+    fraction += residence
+    fraction >= 1 && return nothing
+    free_pool = first(simulation.geometry.molecular_pools.free)
+    spin.pool = free_pool
+    spin.reflection = nothing
+    inside = IsInside(spin.isinside, spin.property_indices)
+    diffusivity = simulation.diffusivity * relative_diffusivity(simulation.geometry, inside, free_pool)
+    new_pos = spin.position + direction(reflection, (1 - fraction) * parts.duration, diffusivity)
+    _advance_free!(spin, free_pool, inside, reflection, previous_hit(reflection),
+                   simulation, parts, B0s, new_pos, reflection.ratio_displaced,
+                   diffusivity, fraction, budget, history)
+end
+
+_exhaust_step!(spin) = (spin.status = :stuck; nothing)
+
+# The first collision specializes the loop on its concrete reflection type.
+# Subsequent collisions stay iterative unless that type actually changes.
+function _advance_free!(spin, pool::P, inside::I, reflection::R, phit::H,
+                        simulation, parts, B0s, new_pos, ratio, diffusivity,
+                        fraction, budget, history) where {P<:FixedFreePool, I, R, H}
+    while budget > 0
+        collision = detect_intersection(simulation.geometry, spin.position, new_pos, phit, spin.isinside)
+        if isnothing(collision)
+            relax!(spin, pool, new_pos, simulation, parts, fraction, 1., B0s)
+            spin.position = new_pos
+            return nothing
         end
-        for _ in 1:1000000
-            if is_stuck
-                td = first(dwell_time_from_bound(
-                    simulation.geometry, previous_hit(spin.reflection), pool,
-                ))
-                fraction_stuck = -log(rand()) * td / timestep
-                relax!(spin, pool, spin.reflection.inside, simulation, parts, fraction_timestep, min(one(Float64), fraction_timestep + fraction_stuck), B0s)
-                fraction_timestep += fraction_stuck
-                if fraction_timestep >= 1
-                    found_solution = true
-                    break
-                end
-                phit = previous_hit(spin.reflection)
-                reflection = spin.reflection
-                ratio_displaced = reflection.ratio_displaced
-                inside = IsInside(spin.isinside, spin.property_indices)
-                pool = first(simulation.geometry.molecular_pools.free)
-                spin.pool = pool
-                segment_diffusivity = simulation.diffusivity * relative_diffusivity(simulation.geometry, inside, pool)
-                displacement = direction(reflection, (1 - fraction_timestep) * timestep, segment_diffusivity)
-                new_pos = current_pos .+ displacement
+        distance = max(prevfloat(collision.distance), 0.)
+        next_fraction = fraction + (1 - fraction) * distance
+        collision_pos = map((p1, p2) -> distance * p1 + (1 - distance) * p2, new_pos, spin.position)
+        relax!(spin, pool, collision_pos, simulation, parts, fraction, next_fraction, B0s)
+        next_reflection = _process_collision!(spin, pool, inside, reflection, collision,
+            simulation, parts.duration, new_pos, ratio, diffusivity, fraction, distance)
+        next_inside = IsInside(spin.isinside, spin.property_indices)
+        next_diffusivity = simulation.diffusivity * relative_diffusivity(simulation.geometry, next_inside, pool)
+        spin.position = collision_pos
+        isnothing(history) || push!(history, collision_pos)
+        budget -= 1
+        bound_pool = _adsorbed_pool(pool, next_inside, collision, simulation,
+                                   parts.duration, next_diffusivity)
+        if !isnothing(bound_pool)
+            spin.reflection = next_reflection
+            spin.pool = bound_pool
+            # Binding consumes this collision iteration; release uses the next.
+            return _advance_bound!(spin, bound_pool, next_reflection, simulation,
+                                    parts, B0s, next_fraction, budget, history)
+        end
+        next_pos = spin.position + direction(next_reflection,
+            (1 - next_fraction) * parts.duration, next_diffusivity)
+        next_hit = previous_hit(next_reflection)
+        if isnothing(phit)
+            # continue the loop after the first step with previous hits/reflections type correctly set for this geometry
+            return _advance_free!(spin, pool, next_inside, next_reflection, next_hit,
+                simulation, parts, B0s, next_pos, ratio, next_diffusivity,
+                next_fraction, budget, history)
+        end
+        reflection = next_reflection
+        inside = next_inside
+        phit = next_hit
+        new_pos = next_pos
+        diffusivity = next_diffusivity
+        fraction = next_fraction
+    end
+    _exhaust_step!(spin)
+end
 
-                spin.reflection = nothing
-                is_stuck = false
-            end
-
-            collision = detect_intersection(
-                simulation.geometry,
-                current_pos,
-                new_pos,
-                phit,
-                spin.isinside,
-            )
-
-            use_distance = isnothing(collision) ? 1. : max(prevfloat(collision.distance), 0.)
-            if isnothing(collision)
-                next_fraction_timestep = 1.
-                collision_pos = new_pos
-            else
-                next_fraction_timestep = fraction_timestep + (1 - fraction_timestep) * use_distance
-                collision_pos = map((p1, p2) -> use_distance * p1 + (1 - use_distance) * p2, new_pos, current_pos)
-            end
-
-            # spin relaxation
-            relax!(spin, pool, collision_pos, simulation, parts, fraction_timestep, next_fraction_timestep, B0s)
-
-            if isnothing(collision)
-                spin.position = new_pos
-                found_solution = true
-                break
-            end
-
-            ignore_reflection = is_liminal(simulation.geometry) && isempty(spin.isinside)
-
-            relaxation = surface_relaxation(simulation.geometry, collision, pool)
-            if ~iszero(relaxation)
-                collision_attenuation = exp(-sqrt(timestep) * relaxation)
-                for orientation in spin.orientations
-                    orientation.transverse *= collision_attenuation
-                end
-            end
-
-            permeability_prob = permeability_probability(
-                simulation.geometry, collision, inside, timestep, pool,
-            )
-            passes_through = isone(permeability_prob) || !(iszero(permeability_prob) || rand() > permeability_prob)
-            diffusivity_time_moved = isnothing(reflection) ? 0. : reflection.diffusivity_time_moved
-            diffusivity_time_moved += segment_diffusivity * (1 - fraction_timestep) * use_distance * timestep
-            reflection = Reflection(collision, new_pos - current_pos, ratio_displaced,
-                diffusivity_time_moved,
-                isnothing(reflection) ? norm(new_pos - current_pos) * use_distance : reflection.distance_moved + norm(new_pos - current_pos) * use_distance,
-                passes_through;
-                ignore_reflection,
-            )
-            passes_through && _update_isinside!(spin, reflection, simulation.geometry)
-            inside = IsInside(spin.isinside, spin.property_indices)
-            local_diffusivity = simulation.diffusivity * relative_diffusivity(simulation.geometry, inside, pool)
-            current_pos = spin.position = collision_pos
-            if ~isnothing(test_new_pos)
-                push!(all_positions, current_pos)
-            end
-
-            bound_pool = isempty(simulation.geometry.molecular_pools.bound) ? nothing :
-                first(simulation.geometry.molecular_pools.bound)
-            sd = isnothing(bound_pool) ? 0. : surface_density(simulation.geometry, collision, bound_pool)
-            if !iszero(sd) && rand() < stick_probability(
-                sd,
-                first(dwell_time_from_free(simulation.geometry, collision, pool)),
-                local_diffusivity,
-                timestep,
-                volume_density(simulation.geometry, inside, pool),
-            )
-                spin.reflection = reflection
-                is_stuck = true
-                spin.pool = pool = bound_pool
-            else
-                segment_diffusivity = local_diffusivity
-                new_pos = current_pos .+ direction(reflection, (1 - next_fraction_timestep) * timestep, segment_diffusivity)
-            end
-
-            phit = previous_hit(reflection)
-            fraction_timestep = next_fraction_timestep
+function _process_collision!(spin, pool::P, inside::I, reflection::R, collision::C,
+    simulation, timestep, new_pos, ratio, diffusivity, fraction, distance
+) where {P<:FixedFreePool, I, R, C<:Intersection}
+    relaxation = surface_relaxation(simulation.geometry, collision, pool)
+    if !iszero(relaxation)
+        attenuation = exp(-sqrt(timestep) * relaxation)
+        for orientation in spin.orientations
+            orientation.transverse *= attenuation
         end
     end
-    if !found_solution
-        spin.status = :stuck
+    probability = permeability_probability(simulation.geometry, collision, inside, timestep, pool)
+    passes = isone(probability) || !(iszero(probability) || rand() > probability)
+    moved = isnothing(reflection) ? 0. : reflection.diffusivity_time_moved
+    moved += diffusivity * (1 - fraction) * distance * timestep
+    path = norm(new_pos - spin.position) * distance
+    path += isnothing(reflection) ? 0. : reflection.distance_moved
+    next_reflection = Reflection(collision, new_pos - spin.position, ratio, moved, path, passes;
+        ignore_reflection=is_liminal(simulation.geometry) && isempty(spin.isinside))
+    passes && _update_isinside!(spin, next_reflection, simulation.geometry)
+    next_reflection
+end
+
+function _adsorbed_pool(pool::P, inside::I, collision::C, simulation, timestep, diffusivity
+) where {P<:FixedFreePool, I, C<:Intersection}
+    isempty(simulation.geometry.molecular_pools.bound) && return nothing
+    bound_pool = first(simulation.geometry.molecular_pools.bound)
+    density = surface_density(simulation.geometry, collision, bound_pool)
+    if !iszero(density) && rand() < stick_probability(density,
+        first(dwell_time_from_free(simulation.geometry, collision, pool)),
+        diffusivity, timestep, volume_density(simulation.geometry, inside, pool))
+        return bound_pool
     end
-    if ~isnothing(test_new_pos)
-        push!(all_positions, spin.position)
-        return all_positions
-    end
+    nothing
 end
 
 """
