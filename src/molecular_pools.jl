@@ -8,6 +8,7 @@ constructing a [`Simulation`](@ref).
 module MolecularPoolsConfig
 
 import LinearAlgebra: diag
+import StaticArrays: SVector
 
 export FreePool, BoundPool, MolecularPools, FixedPool, FixedFreePool, FixedBoundPool,
     FixedMolecularPools, PoolSpecificValues, fix_pools
@@ -92,7 +93,9 @@ function copy_pool_overrides!(destination::PoolSpecificValues, source::PoolSpeci
 end
 
 """
-    FreePool(name; diffusivity=nothing, density=nothing, R1=nothing, R2=nothing, off_resonance=nothing)
+    FreePool(name; diffusivity=nothing, density=nothing, R1=nothing, R2=nothing,
+             off_resonance=nothing, surface_relaxivity=nothing,
+             permeability=nothing)
 
 Define a free molecular pool. `name` is a unique `Symbol` within a
 [`MolecularPools`](@ref) configuration. `diffusivity=nothing` means use the
@@ -101,6 +104,8 @@ simulation's global diffusivity; otherwise it is an absolute diffusivity in
 it is relative to that reference.
 Unspecified MRI properties inherit the corresponding global simulation value;
 explicit values, including zero, replace it.
+Unspecified `surface_relaxivity` and `permeability` inherit their corresponding
+global simulation values.
 """
 mutable struct FreePool
     name::Symbol
@@ -109,6 +114,8 @@ mutable struct FreePool
     R1::Union{Nothing, Float64}
     R2::Union{Nothing, Float64}
     off_resonance::Union{Nothing, Float64}
+    surface_relaxivity::Union{Nothing, Float64}
+    permeability::Union{Nothing, Float64}
 end
 
 _optional_float(value) = isnothing(value) ? nothing : Float64(value)
@@ -120,10 +127,13 @@ function FreePool(
     R1=nothing,
     R2=nothing,
     off_resonance=nothing,
+    surface_relaxivity=nothing,
+    permeability=nothing,
 )
     FreePool(name, isnothing(diffusivity) ? nothing : Float64(diffusivity),
              _optional_float(density), _optional_float(R1), _optional_float(R2),
-             _optional_float(off_resonance))
+             _optional_float(off_resonance), _optional_float(surface_relaxivity),
+             _optional_float(permeability))
 end
 FreePool(name::AbstractString; kwargs...) = FreePool(Symbol(name); kwargs...)
 
@@ -156,49 +166,66 @@ function BoundPool(
 end
 BoundPool(name::AbstractString; kwargs...) = BoundPool(Symbol(name); kwargs...)
 
-"""Common parent for fixed pools; `I` is the pool's local index."""
-abstract type FixedPool{I} end
+"""Common parent for fixed pools; `I` is the local index and `Nf`/`Nb` are the free/bound pool counts."""
+abstract type FixedPool{I, Nf, Nb} end
 
 """Immutable free-pool data whose local index is encoded in its type."""
-struct FixedFreePool{I} <: FixedPool{I}
+struct FixedFreePool{I, Nf, Nb} <: FixedPool{I, Nf, Nb}
     name::Symbol
-    diffusivity::Union{Nothing, Float64}
-    density::Union{Nothing, Float64}
-    R1::Union{Nothing, Float64}
-    R2::Union{Nothing, Float64}
-    off_resonance::Union{Nothing, Float64}
+    diffusivity::Float64
+    density::Float64
+    R1::Float64
+    R2::Float64
+    off_resonance::Float64
+    dwell_time_free::SVector{Nb, Float64}
+    free_exchange::SVector{Nf, Float64}
+    surface_relaxivity::Float64
+    permeability::Float64
 end
 
 """Immutable bound-pool data whose local index is encoded in its type."""
-struct FixedBoundPool{I} <: FixedPool{I}
+struct FixedBoundPool{I, Nf, Nb} <: FixedPool{I, Nf, Nb}
     name::Symbol
-    density::Union{Nothing, Float64}
-    R1::Union{Nothing, Float64}
-    R2::Union{Nothing, Float64}
-    off_resonance::Union{Nothing, Float64}
+    diffusivity::Float64
+    density::Float64
+    R1::Float64
+    R2::Float64
+    off_resonance::Float64
+    dwell_time_bound::SVector{Nf, Float64}
+    bound_exchange::SVector{Nb, Float64}
 end
+
+Base.getproperty(pool::FixedFreePool, name::Symbol) =
+    name === :volume_density ? getfield(pool, :density) : getfield(pool, name)
+Base.getproperty(pool::FixedBoundPool, name::Symbol) =
+    name === :surface_density ? getfield(pool, :density) : getfield(pool, name)
+
+Base.propertynames(pool::FixedFreePool, private::Bool=false) =
+    (fieldnames(typeof(pool))..., :volume_density)
+Base.propertynames(pool::FixedBoundPool, private::Bool=false) =
+    (fieldnames(typeof(pool))..., :surface_density)
 
 """
     MolecularPools(; free=[FreePool(:water)], bound=[BoundPool(:bound)],
-        free_exchange=0., bound_exchange=0., free_bound_exchange=nothing,
-        permeability=0.)
+        free_exchange=0., bound_exchange=0., dwell_time=nothing)
 
 Mutable collection of named molecular pools. `free_exchange` and
 `bound_exchange` are pool-pair values with a scalar default (zero by default)
 and symmetric pair-specific overrides, set using `pools.free_exchange[(a, b)]`.
 For compatibility, square symmetric matrices can also be supplied at
 construction; rows and columns follow the corresponding pool order.
-`free_bound_exchange` is currently a matrix with free pools in rows and bound
-pools in columns. `permeability` is a scalar broadcast to all free pools or one
-value per free pool.
+`dwell_time` stores values for free-bound pool pairs, set with
+`pools.dwell_time[(free_pool, bound_pool)]`. A matrix can also be supplied, with
+free pools in rows and bound pools in columns. Unspecified pair values inherit
+`Simulation.dwell_time`. Permeability is defined on each `FreePool`, with its
+fallback supplied by the `Simulation`.
 """
 mutable struct MolecularPools
     free::Vector{FreePool}
     bound::Vector{BoundPool}
     free_exchange::PoolSpecificValues{Float64, SymmetricPoolPairKey}
     bound_exchange::PoolSpecificValues{Float64, SymmetricPoolPairKey}
-    free_bound_exchange::Matrix{Float64}
-    permeability::Vector{Float64}
+    dwell_time::PoolSpecificValues{Float64, SymmetricPoolPairKey}
 end
 
 function _exchange_matrix(value, nrow::Int, ncol::Int, name::AbstractString; symmetric=false)
@@ -278,7 +305,7 @@ end
 
 function MolecularPools(; free=[FreePool(:water)], bound=[BoundPool(:bound)],
                         free_exchange=0., bound_exchange=0.,
-                        free_bound_exchange=nothing, permeability=0.)
+                        dwell_time=nothing)
     free_pools = FreePool[free...]
     bound_pools = BoundPool[bound...]
     names = [pool.name for pool in (free_pools..., bound_pools...)]
@@ -289,19 +316,67 @@ function MolecularPools(; free=[FreePool(:water)], bound=[BoundPool(:bound)],
     nfree, nbound = length(free_pools), length(bound_pools)
     kff = _exchange_values(free_exchange, free_pools, "free_exchange")
     kbb = _exchange_values(bound_exchange, bound_pools, "bound_exchange")
-    kfb = _exchange_matrix(free_bound_exchange, nfree, nbound, "free_bound_exchange")
-    permeabilities = permeability isa Number ? fill(Float64(permeability), nfree) : Float64.(permeability)
-    length(permeabilities) == nfree || throw(ArgumentError(
-        "permeability must be a scalar or have one value per free pool ($nfree)",
+    dwell_values = _dwell_time_values(dwell_time, free_pools, bound_pools)
+    MolecularPools(free_pools, bound_pools, kff, kbb, dwell_values)
+end
+
+function _validate_dwell_time(value)
+    value isa Real && !isnan(value) && value >= 0 || throw(ArgumentError(
+        "dwell_time values must be nonnegative real numbers",
     ))
-    all(x -> !isnan(x) && x >= 0, permeabilities) || throw(ArgumentError(
-        "permeability values must be nonnegative",
-    ))
-    MolecularPools(free_pools, bound_pools, kff, kbb, kfb, permeabilities)
+    Float64(value)
+end
+
+function _dwell_time_values(value, free_pools, bound_pools)
+    values = if value isa PoolSpecificValues
+        value isa PoolSpecificValues{Float64, SymmetricPoolPairKey} || throw(ArgumentError(
+            "dwell_time must use symmetric pool-pair values",
+        ))
+        deepcopy(value)
+    elseif isnothing(value)
+        PoolSpecificValues{Float64, SymmetricPoolPairKey}(nothing)
+    elseif value isa Number
+        PoolSpecificValues{Float64, SymmetricPoolPairKey}(_validate_dwell_time(value))
+    else
+        matrix = Matrix{Float64}(value)
+        size(matrix) == (length(free_pools), length(bound_pools)) || throw(ArgumentError(
+            "dwell_time must have size ($(length(free_pools)), $(length(bound_pools))), got $(size(matrix))",
+        ))
+        all(x -> !isnan(x) && x >= 0, matrix) || throw(ArgumentError(
+            "dwell_time values must be nonnegative",
+        ))
+        matrix_values = PoolSpecificValues{Float64, SymmetricPoolPairKey}(nothing)
+        for i in eachindex(free_pools), j in eachindex(bound_pools)
+            matrix_values[(free_pools[i], bound_pools[j])] = matrix[i, j]
+        end
+        matrix_values
+    end
+
+    free_names = Set(pool.name for pool in free_pools)
+    bound_names = Set(pool.name for pool in bound_pools)
+    values.default === nothing || _validate_dwell_time(values.default)
+    for (pair, pair_value) in values.overrides
+        ((pair[1] in free_names && pair[2] in bound_names) ||
+         (pair[2] in free_names && pair[1] in bound_names)) || throw(ArgumentError(
+            "dwell_time pair $pair must contain one free and one bound pool",
+        ))
+        pair_value === nothing || _validate_dwell_time(pair_value)
+    end
+    values
+end
+
+function _dwell_time_matrix(values, free_pools, bound_pools, fallback)
+    matrix = Matrix{Float64}(undef, length(free_pools), length(bound_pools))
+    for i in eachindex(free_pools), j in eachindex(bound_pools)
+        value = pool_value(values, (free_pools[i], bound_pools[j]))
+        matrix[i, j] = isnothing(value) ? fallback : _validate_dwell_time(value)
+    end
+    matrix
 end
 
 function _validate_pool(pool::FreePool)
-    values = (pool.density, pool.R1, pool.R2, pool.off_resonance)
+    values = (pool.density, pool.R1, pool.R2, pool.off_resonance,
+              pool.surface_relaxivity)
     all(value -> isnothing(value) || isfinite(value), values) ||
         throw(ArgumentError("properties of free pool $(pool.name) must be finite when specified"))
     (isnothing(pool.density) || pool.density >= 0) || throw(ArgumentError(
@@ -309,6 +384,12 @@ function _validate_pool(pool::FreePool)
     ))
     all(value -> isnothing(value) || value >= 0., (pool.R1, pool.R2)) ||
         throw(ArgumentError("R1 and R2 of free pool $(pool.name) must be nonnegative"))
+    (isnothing(pool.surface_relaxivity) || pool.surface_relaxivity >= 0.) || throw(ArgumentError(
+        "surface relaxivity of free pool $(pool.name) must be nonnegative when specified",
+    ))
+    (isnothing(pool.permeability) || pool.permeability >= 0.) || throw(ArgumentError(
+        "permeability of free pool $(pool.name) must be nonnegative when specified",
+    ))
     if !isnothing(pool.diffusivity)
         isfinite(pool.diffusivity) && pool.diffusivity >= 0 || throw(ArgumentError(
             "diffusivity of free pool $(pool.name) must be finite and nonnegative",
@@ -330,13 +411,43 @@ function _validate_pool(pool::BoundPool)
 end
 
 """
-    fix_pools(pools::MolecularPools)
+    fix_pools(pools::MolecularPools; diffusivity=3., R1=0., R2=0.,
+              off_resonance=0., dwell_time=0., surface_relaxivity=0.,
+              permeability=0., surface_density=0.)
 
 Validate and convert mutable pool definitions into immutable tuples suitable for
-use in a simulation. Unspecified pool values remain unspecified so they can
-inherit the appropriate simulation-wide defaults.
+use in a simulation. Any value not specified for an individual pool is filled
+from the corresponding simulation-wide default.
 """
-function fix_pools(pools::MolecularPools)
+function fix_pools(
+    pools::MolecularPools;
+    diffusivity=3.,
+    R1=0.,
+    R2=0.,
+    off_resonance=0.,
+    dwell_time=0.,
+    surface_relaxivity=0.,
+    permeability=0.,
+    surface_density=0.,
+)
+    diffusivity = Float64(diffusivity)
+    R1 = Float64(R1)
+    R2 = Float64(R2)
+    off_resonance = Float64(off_resonance)
+    dwell_time = Float64(dwell_time)
+    surface_relaxivity = Float64(surface_relaxivity)
+    permeability = Float64(permeability)
+    surface_density = Float64(surface_density)
+    all(isfinite, (diffusivity, R1, R2, off_resonance, surface_relaxivity, surface_density)) ||
+        throw(ArgumentError("simulation fallback values must be finite"))
+    all(>=(0.), (diffusivity, R1, R2, surface_relaxivity, surface_density)) ||
+        throw(ArgumentError("simulation fallback rates, densities, and diffusivity must be nonnegative"))
+    (!isnan(dwell_time) && dwell_time >= 0.) || throw(ArgumentError(
+        "simulation fallback dwell time must be nonnegative",
+    ))
+    (!isnan(permeability) && permeability >= 0.) || throw(ArgumentError(
+        "simulation fallback permeability must be nonnegative",
+    ))
     names = [pool.name for pool in (pools.free..., pools.bound...)]
     length(unique(names)) == length(names) || throw(ArgumentError(
         "pool names must be unique across free and bound pools",
@@ -346,45 +457,59 @@ function fix_pools(pools::MolecularPools)
     nfree, nbound = length(pools.free), length(pools.bound)
     kff = _exchange_matrix(pools.free_exchange, pools.free, "free_exchange")
     kbb = _exchange_matrix(pools.bound_exchange, pools.bound, "bound_exchange")
-    kfb = _exchange_matrix(pools.free_bound_exchange, nfree, nbound, "free_bound_exchange")
-    length(pools.permeability) == nfree || throw(ArgumentError(
-        "permeability must have one value per free pool ($nfree)",
-    ))
-    all(x -> !isnan(x) && x >= 0, pools.permeability) || throw(ArgumentError(
-        "permeability values must be nonnegative",
-    ))
-
-    free = Tuple(FixedFreePool{index}(pool.name,
-        pool.diffusivity, pool.density,
-        pool.R1, pool.R2, pool.off_resonance) for (index, pool) in enumerate(pools.free))
-    bound = Tuple(FixedBoundPool{index}(pool.name, pool.density, pool.R1, pool.R2,
-                                       pool.off_resonance) for (index, pool) in enumerate(pools.bound))
+    dwell_times = _dwell_time_matrix(pools.dwell_time, pools.free, pools.bound, dwell_time)
+    free = Tuple(
+        FixedFreePool{index, nfree, nbound}(
+            pool.name,
+            something(pool.diffusivity, diffusivity),
+            something(pool.density, 1.),
+            something(pool.R1, R1),
+            something(pool.R2, R2),
+            something(pool.off_resonance, off_resonance),
+            SVector{nbound, Float64}(dwell_times[index, :]),
+            SVector{nfree, Float64}(kff[index, :]),
+            something(pool.surface_relaxivity, surface_relaxivity),
+            something(pool.permeability, permeability),
+        )
+        for (index, pool) in enumerate(pools.free)
+    )
+    bound = Tuple(
+        FixedBoundPool{index, nfree, nbound}(
+            pool.name,
+            0.,
+            something(pool.density, surface_density),
+            something(pool.R1, R1),
+            something(pool.R2, R2),
+            something(pool.off_resonance, off_resonance),
+            SVector{nfree, Float64}(dwell_times[:, index]),
+            SVector{nbound, Float64}(kbb[index, :]),
+        )
+        for (index, pool) in enumerate(pools.bound)
+    )
     fixed_free_exchange = _tuple_matrix(kff)
     fixed_bound_exchange = _tuple_matrix(kbb)
-    fixed_free_bound_exchange = _tuple_matrix(kfb)
-    fixed_permeability = Tuple(pools.permeability)
+    fixed_dwell_time = _tuple_matrix(dwell_times)
     pool_types = Tuple(typeof(pool) for pool in (free..., bound...))
     pool_union = isempty(pool_types) ? Nothing : Core.apply_type(Union, pool_types...)
     FixedMolecularPools{typeof(free), typeof(bound), typeof(fixed_free_exchange),
-                        typeof(fixed_bound_exchange), typeof(fixed_free_bound_exchange),
-                        typeof(fixed_permeability), pool_union}(
+                        typeof(fixed_bound_exchange), typeof(fixed_dwell_time),
+                        pool_union}(
         free, bound, fixed_free_exchange, fixed_bound_exchange,
-        fixed_free_bound_exchange, fixed_permeability,
+        fixed_dwell_time,
     )
 end
 
 _tuple_matrix(matrix::Matrix) = Tuple(Tuple(row) for row in eachrow(matrix))
 
 """Immutable tuple-backed pool data stored by the simulation."""
-struct FixedMolecularPools{F, B, FF, BB, FB, P, U}
+struct FixedMolecularPools{F, B, FF, BB, FB, U}
     free::F
     bound::B
     free_exchange::FF
     bound_exchange::BB
-    free_bound_exchange::FB
-    permeability::P
+    dwell_time::FB
 end
 
-pool_state_type(::FixedMolecularPools{F, B, FF, BB, FB, P, U}) where {F, B, FF, BB, FB, P, U} = U
+pool_state_type(::FixedMolecularPools{F, B, FF, BB, FB, U}) where {F, B, FF, BB, FB, U} = U
 
 end

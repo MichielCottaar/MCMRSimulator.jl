@@ -1,5 +1,11 @@
 @testset "test_hierarchical_mri.jl" begin
-    defaults = mr.GlobalProperties(R2=1., off_resonance=1.)
+    function property_at(property, geometry, position)
+        simulation = mr.Simulation(
+            [], geometry=geometry, diffusivity=1., R2=1., off_resonance=1., verbose=false,
+        )
+        property(simulation, position)
+    end
+
     for (obstruction, pos_in, pos_out) in [
         (mr.Spheres(radius=1., R1_inside=0.1, R2_inside=0.5, off_resonance_inside=0.1), [0., 0, 0], [1, 2, 1.]),
         (mr.Spheres(radius=1., R1_inside=0.1, R2_inside=0.5, repeats=(5, 5, 5), off_resonance_inside=0.1), [5., 5, 0], [1, 2, 1.]),
@@ -8,12 +14,12 @@
         @testset "Test correct values in $(typeof(obstruction))" begin
             @test mr.isinside(obstruction, pos_in) > 0
             @test mr.isinside(obstruction, pos_out) == 0
-            @test mr.R1(pos_in, obstruction, defaults) == 0.1
-            @test mr.R2(pos_in, obstruction, defaults) == 1.5
-            @test mr.off_resonance(pos_in, obstruction, defaults) == (0., 1.1)
-            @test iszero(mr.R1(pos_out, obstruction, defaults))
-            @test mr.R2(pos_out, obstruction, defaults) == 1.
-            @test mr.off_resonance(pos_out, obstruction, defaults) == (0., 1.)
+            @test property_at(mr.R1, obstruction, pos_in) == 0.1
+            @test property_at(mr.R2, obstruction, pos_in) == 1.5
+            @test property_at(mr.off_resonance, obstruction, pos_in) == 1.1
+            @test iszero(property_at(mr.R1, obstruction, pos_out))
+            @test property_at(mr.R2, obstruction, pos_out) == 1.
+            @test property_at(mr.off_resonance, obstruction, pos_out) == 1.
         end
         @testset "Test simulation in $(typeof(obstruction))" begin
             sequence = mr.read_pulseq(joinpath(@__DIR__, "pulseq", "gradient_echo_TE_100.seq"))
@@ -34,7 +40,7 @@
             repeats=[2, 2, 2],
             R1_inside=[0.5],
         )
-        @test mr.R1([2., 2, 0], geometry, defaults) == 0.5
+        @test property_at(mr.R1, geometry, [2., 2, 0]) == 0.5
     end
 
     @testset "Test correct values in annuli" begin
@@ -50,17 +56,17 @@
         inner = SVector{3}([0., 0., 0.])
         outer = SVector{3}([0.7, 0., 0.])
         outside = SVector{3}([1.2, 0., 0.])
-        @test mr.R1(inner, geometry, defaults) == 0.1
-        @test mr.R1(outer, geometry, defaults) == 0.2
-        @test iszero(mr.R1(outside, geometry, defaults))
+        @test property_at(mr.R1, geometry, inner) == 0.1
+        @test property_at(mr.R1, geometry, outer) == 0.2
+        @test iszero(property_at(mr.R1, geometry, outside))
 
-        @test mr.R2(inner, geometry, defaults) == 1.
-        @test mr.R2(outer, geometry, defaults) == 11.
-        @test mr.R2(outside, geometry, defaults) == 1.
+        @test property_at(mr.R2, geometry, inner) == 1.
+        @test property_at(mr.R2, geometry, outer) == 11.
+        @test property_at(mr.R2, geometry, outside) == 1.
 
-        @test mr.off_resonance(inner, geometry, defaults) == (0., 1.1)
-        @test mr.off_resonance(outer, geometry, defaults) == (0., 1.2)
-        @test mr.off_resonance(outside, geometry, defaults) == (0., 1.)
+        @test property_at(mr.off_resonance, geometry, inner) == 1.1
+        @test property_at(mr.off_resonance, geometry, outer) == 1.2
+        @test property_at(mr.off_resonance, geometry, outside) == 1.
     end
     @testset "Test length of inside geometry" begin
         geometry = mr.Annuli(inner=0.5, outer=1., R1_outer_volume=0.2)

@@ -25,12 +25,35 @@ import .FixProperties: fix_properties, _zero_volume, _zero_surface, pool_vector_
 import ..Internal.Properties: geometry_id_properties
 import .FixSusceptibility: fix_susceptibility
 
-_fixed_pools(pools::FixedMolecularPools) = pools
-_fixed_pools(pools::MolecularPools) = fix_pools(pools)
+_fixed_pools(pools::FixedMolecularPools; kwargs...) = pools
+
+function _fixed_pools(
+    pools::MolecularPools;
+    diffusivity=3.,
+    R1=0.,
+    R2=0.,
+    off_resonance=0.,
+    dwell_time=0.,
+    surface_relaxation=0.,
+    permeability=0.,
+    density=nothing,
+    kwargs...,
+)
+    fix_pools(
+        pools;
+        diffusivity, R1, R2, off_resonance, dwell_time,
+        surface_relaxivity=surface_relaxation, permeability,
+        surface_density=isnothing(density) ? 0. : density,
+    )
+end
 
 function fix(
     geometry::FixedGeometry,
     molecular_pools::Union{MolecularPools, FixedMolecularPools}=MolecularPools();
+    diffusivity=3.,
+    R1=0.,
+    R2=0.,
+    off_resonance=0.,
     permeability=0.,
     dwell_time=0.,
     surface_relaxation=0.,
@@ -68,7 +91,7 @@ function fix(
     debug=false,
     kwargs...,
 )
-    fixed_pools = _fixed_pools(molecular_pools)
+    fixed_pools = _fixed_pools(molecular_pools; kwargs...)
     debug isa Bool || throw(ArgumentError("debug must be a Bool"))
     debug && any(geometry isa FixedGeometry for (_, geometry) in collection.geometries) &&
         throw(ArgumentError(
@@ -119,20 +142,31 @@ fix(
 function fix(
     group::ObstructionGroup,
     molecular_pools::Union{MolecularPools, FixedMolecularPools}=MolecularPools();
+    diffusivity=3.,
+    R1=0.,
+    R2=0.,
+    off_resonance=0.,
     permeability=0.,
     dwell_time=0.,
     surface_relaxation=0.,
     density=nothing,
     debug=false,
 )
-    molecular_pools = _fixed_pools(molecular_pools)
+    molecular_pools = _fixed_pools(
+        molecular_pools;
+        diffusivity, R1, R2, off_resonance, permeability, dwell_time,
+        surface_relaxation, density,
+    )
     debug isa Bool || throw(ArgumentError("debug must be a Bool"))
     source_geometry_ids = [geometry_id(group[index]) for index in 1:length(group)]
     if group.indices != collect(1:group.data.n_obstructions)
         group = materialize(group)
     end
     if isempty(group)
-        return fix(ObstructionGroup[], molecular_pools; permeability, dwell_time, surface_relaxation, density, debug)
+        return fix(
+            ObstructionGroup[], molecular_pools; diffusivity, R1, R2,
+            off_resonance, permeability, dwell_time, surface_relaxation, density, debug,
+        )
     end
     base_geometry = fix_base_geometry(group)
     physical_geometry = fix_transformations(group, base_geometry; debug)
@@ -180,13 +214,21 @@ end
 function fix(
     geometries::AbstractVector,
     molecular_pools::Union{MolecularPools, FixedMolecularPools}=MolecularPools();
+    diffusivity=3.,
+    R1=0.,
+    R2=0.,
+    off_resonance=0.,
     permeability=0.,
     dwell_time=0.,
     surface_relaxation=0.,
     density=nothing,
     debug=false,
 )
-    molecular_pools = _fixed_pools(molecular_pools)
+    molecular_pools = _fixed_pools(
+        molecular_pools;
+        diffusivity, R1, R2, off_resonance, permeability, dwell_time,
+        surface_relaxation, density,
+    )
     debug isa Bool || throw(ArgumentError("debug must be a Bool"))
     if isempty(geometries)
         volume = _zero_volume(molecular_pools)

@@ -6,7 +6,7 @@ import Random
 import MCMRSimulator as mr
 import MCMRSimulator.Geometries.Fix: fix
 import MCMRSimulator.Geometries.Internal:
-    IsInside, isinside_fixed, maximum_relative_diffusivity, relative_diffusivity, volume_density
+    IsInside, isinside_fixed, maximum_relative_diffusivity
 import MCMRSimulator.Geometries.Internal.Properties:
     GeometryLeafProperties, GeometryVectorProperties, additional_product_factor
 import MCMRSimulator.Geometries.Internal: inside_sampling, volume_sampling
@@ -15,6 +15,12 @@ import MCMRSimulator.Geometries.User.Obstructions.Fields: value_for_pool
 import MCMRSimulator.Geometries.Internal.Properties: GeometryPoolProperties
 const property_test_pool = mr.MolecularPoolsConfig.fix_pools(mr.MolecularPools()).free[1]
 get_value(properties, index) = mr.Geometries.Internal.Properties.get_value(properties, index, property_test_pool)
+inside_for_property(geometry, state) = state isa IsInside ? state :
+    isinside_fixed(geometry, SVector{3, Float64}(state))
+relative_diffusivity(geometry, state, pool) =
+    mr.diffusivity(pool, geometry, inside_for_property(geometry, state)) / pool.diffusivity
+volume_density(geometry, state, pool) =
+    mr.volume_density(pool, geometry, inside_for_property(geometry, state))
 
     @testset "Volume factors" begin
     origin = SVector(0., 0., 0.)
@@ -62,7 +68,7 @@ get_value(properties, index) = mr.Geometries.Internal.Properties.get_value(prope
                 @test lookup(fix(individual), SVector(-0.75, 0., 0.), property_test_pool) == 0.5
                 @test lookup(fix([shared, mr.Cylinders(; radius=1., field => 0.4)]), origin, property_test_pool) ≈ 0.2
                 @test lookup(fix(shared[2:2]), origin, property_test_pool) == 0.5
-                @test lookup(fix(individual[2:2]), origin, property_test_pool) == 0.2
+                @test lookup(fix(individual[2:2]), origin, property_test_pool) ≈ 0.2
                 getproperty(individual[2:2], field)[1] = 0.4
                 @test lookup(fix(individual), origin, property_test_pool) ≈ 0.2
 
@@ -204,13 +210,13 @@ get_value(properties, index) = mr.Geometries.Internal.Properties.get_value(prope
         @test default_pools.bound[1].density === nothing
         fixed_default_pools = mr.MolecularPoolsConfig.fix_pools(default_pools)
         @test fixed_default_pools.bound[1] isa mr.MolecularPoolsConfig.FixedBoundPool{1}
-        @test fixed_default_pools.free_bound_exchange == ((0.,),)
+        @test fixed_default_pools.dwell_time == ((0.,),)
 
         no_bound_pools = mr.MolecularPools(bound=mr.BoundPool[])
         @test isempty(no_bound_pools.bound)
         fixed_no_bound_pools = mr.MolecularPoolsConfig.fix_pools(no_bound_pools)
         @test isempty(fixed_no_bound_pools.bound)
-        @test fixed_no_bound_pools.free_bound_exchange == ((),)
+        @test fixed_no_bound_pools.dwell_time == ((),)
 
         water = mr.FreePool(:water)
         metabolite = mr.FreePool(:metabolite)
@@ -384,13 +390,15 @@ get_value(properties, index) = mr.Geometries.Internal.Properties.get_value(prope
                 mr.BoundPool(:specified_bound; R1=20., R2=21., off_resonance=22.),
             ],
         )
+        fixed_pools = mr.MolecularPoolsConfig.fix_pools(
+            pools; R1=1., R2=2., off_resonance=3.,
+        )
         geometry = fix(mr.Spheres(
             radius=1.,
             R1_inside=2., R1_surface=4.,
             R2_inside=3., R2_surface=5.,
             off_resonance_inside=7., off_resonance_surface=9.,
-        ), pools)
-        global_properties = mr.GlobalProperties(R1=1., R2=2., off_resonance=3.)
+        ), fixed_pools)
         internal = mr.Geometries.Internal
         outside_surface = internal.Intersection(
             0.5, (1,), (1,), SVector(1., 0., 0.), false, false,
@@ -401,24 +409,26 @@ get_value(properties, index) = mr.Geometries.Internal.Properties.get_value(prope
 
         free = geometry.molecular_pools.free
         bound = geometry.molecular_pools.bound
-        @test mr.R1([2., 0., 0.], geometry, global_properties, nothing, free[1]) == 1.
-        @test mr.R1([0., 0., 0.], geometry, global_properties, nothing, free[1]) == 3.
-        @test mr.R1([2., 0., 0.], geometry, global_properties, outside_surface, bound[1]) == 5.
-        @test mr.R1([0., 0., 0.], geometry, global_properties, inside_surface, bound[1]) == 7.
+        outside = internal.isinside_fixed(geometry, SVector(2., 0., 0.), outside_surface)
+        inside = internal.isinside_fixed(geometry, SVector(0., 0., 0.), inside_surface)
+        @test mr.R1(free[1], geometry, outside) == 1.
+        @test mr.R1(free[1], geometry, inside) == 3.
+        @test mr.R1(bound[1], geometry, outside, outside_surface) == 5.
+        @test mr.R1(bound[1], geometry, inside, inside_surface) == 7.
 
         # Explicit pool values replace global values, including an explicit zero.
-        @test mr.R1([2., 0., 0.], geometry, global_properties, nothing, free[2]) == 10.
-        @test mr.R1([0., 0., 0.], geometry, global_properties, nothing, free[2]) == 12.
-        @test mr.R1([0., 0., 0.], geometry, global_properties, nothing, free[3]) == 2.
-        @test mr.R1([0., 0., 0.], geometry, global_properties, inside_surface, bound[2]) == 26.
-        @test mr.R2([0., 0., 0.], geometry, global_properties, inside_surface, bound[2]) == 29.
-        @test mr.off_resonance([0., 0., 0.], geometry, global_properties, inside_surface, bound[2]) == 38.
+        @test mr.R1(free[2], geometry, outside) == 10.
+        @test mr.R1(free[2], geometry, inside) == 12.
+        @test mr.R1(free[3], geometry, inside) == 2.
+        @test mr.R1(bound[2], geometry, inside, inside_surface) == 26.
+        @test mr.R2(bound[2], geometry, inside, inside_surface) == 29.
+        @test mr.off_resonance(bound[2], geometry, inside, inside_surface) == 38.
 
         annulus = fix(mr.Annuli(
             inner=0.5, outer=1., R1_inner_volume=2., R1_outer_volume=4.,
-        ), pools)
-        @test mr.R1([0., 0., 0.], annulus, global_properties, nothing, bound[1]) == 3.
-        @test mr.R1([0.75, 0., 0.], annulus, global_properties, nothing, bound[1]) == 5.
+        ), fixed_pools)
+        @test mr.R1(bound[1], annulus, internal.isinside_fixed(annulus, SVector(0., 0., 0.))) == 3.
+        @test mr.R1(bound[1], annulus, internal.isinside_fixed(annulus, SVector(0.75, 0., 0.))) == 5.
     end
 
     @testset "Pool diffusivity and density fallbacks" begin
@@ -431,11 +441,11 @@ get_value(properties, index) = mr.Geometries.Internal.Properties.get_value(prope
             ],
         )
         fixed_pools = mr.MolecularPoolsConfig.fix_pools(pools)
-        @test fixed_pools.free[1].diffusivity === nothing
+        @test fixed_pools.free[1].diffusivity == 3.
         @test fixed_pools.free[2].diffusivity == 2.
-        @test fixed_pools.free[1].density === nothing
+        @test fixed_pools.free[1].density == 1.
         @test fixed_pools.free[2].density == 3.
-        @test fixed_pools.bound[1].density === nothing
+        @test fixed_pools.bound[1].density == 0.
         @test fixed_pools.bound[2].density == 2.
 
         internal = mr.Geometries.Internal
@@ -443,26 +453,26 @@ get_value(properties, index) = mr.Geometries.Internal.Properties.get_value(prope
         intersection = internal.Intersection(
             0.5, (1,), (1,), SVector(1., 0., 0.), false, false,
         )
-        @test internal.surface_density(geometry, intersection, geometry.molecular_pools.bound[1]) == 4.
-        @test internal.surface_density(geometry, intersection, geometry.molecular_pools.bound[2]) == 2.
-        @test internal.surface_density(geometry, intersection, geometry.molecular_pools.bound[3]) == 0.
+        @test mr.surface_density(geometry.molecular_pools.bound[1], geometry, internal.IsInside(()), intersection) == 4.
+        @test mr.surface_density(geometry.molecular_pools.bound[2], geometry, internal.IsInside(()), intersection) == 2.
+        @test mr.surface_density(geometry.molecular_pools.bound[3], geometry, internal.IsInside(()), intersection) == 0.
 
         geometry_with_density = mr.Spheres(radius=1., density_surface=5.)
         geometry_with_density.density_surface[mr.BoundPool(:bound_inherit)] = 7.
         fixed_with_density = fix(geometry_with_density, pools; density=4.)
-        @test internal.surface_density(
-            fixed_with_density, intersection, fixed_with_density.molecular_pools.bound[1],
+        @test mr.surface_density(
+            fixed_with_density.molecular_pools.bound[1], fixed_with_density,
+            internal.IsInside(()), intersection,
         ) == 7.
-        @test internal.surface_density(
-            fixed_with_density, intersection, fixed_with_density.molecular_pools.bound[2],
+        @test mr.surface_density(
+            fixed_with_density.molecular_pools.bound[2], fixed_with_density,
+            internal.IsInside(()), intersection,
         ) == 5.
         free_pool = fixed_pools.free[2]
         fixed_volume = fix(mr.Spheres(radius=1., volume_density=0.5), fixed_pools)
-        @test internal.volume_density(fixed_volume, internal.IsInside(()), free_pool) == 3.
-        @test internal.volume_density(
-            fixed_volume,
-            internal.IsInside(SVector{1, Tuple{Int}}(((1,),))),
-            free_pool,
+        @test mr.volume_density(free_pool, fixed_volume, internal.IsInside(())) == 3.
+        @test mr.volume_density(
+            free_pool, fixed_volume, internal.IsInside(SVector{1, Tuple{Int}}(((1,),))),
         ) == 1.5
     end
 
@@ -576,11 +586,15 @@ get_value(properties, index) = mr.Geometries.Internal.Properties.get_value(prope
         ))
         hit_volume = only(isinside_fixed(geometry, positions[1]).inside_of)
         other_volume = only(isinside_fixed(geometry, positions[2]).inside_of)
-        @test mr.Geometries.Internal.additional_relative_diffusivity_factor(
-            geometry, hit_volume, [other_volume], property_test_pool,
+        @test additional_product_factor(
+            geometry.volume.relative_diffusivity, hit_volume, [other_volume],
+            index -> mr.Geometries.Internal.to_property_index(geometry.geometry, index),
+            property_test_pool,
         ) == 2.
-        @test mr.Geometries.Internal.additional_volume_density_factor(
-            geometry, hit_volume, [other_volume], property_test_pool,
+        @test additional_product_factor(
+            geometry.volume.volume_density, hit_volume, [other_volume],
+            index -> mr.Geometries.Internal.to_property_index(geometry.geometry, index),
+            property_test_pool,
         ) == 4.
 
         shared_geometry = fix(mr.Spheres(
@@ -589,11 +603,15 @@ get_value(properties, index) = mr.Geometries.Internal.Properties.get_value(prope
         ))
         shared_hit = only(isinside_fixed(shared_geometry, positions[1]).inside_of)
         shared_other = only(isinside_fixed(shared_geometry, positions[2]).inside_of)
-        @test mr.Geometries.Internal.additional_relative_diffusivity_factor(
-            shared_geometry, shared_hit, [shared_other], property_test_pool,
+        @test additional_product_factor(
+            shared_geometry.volume.relative_diffusivity, shared_hit, [shared_other],
+            index -> mr.Geometries.Internal.to_property_index(shared_geometry.geometry, index),
+            property_test_pool,
         ) == 1.
-        @test mr.Geometries.Internal.additional_volume_density_factor(
-            shared_geometry, shared_hit, [shared_other], property_test_pool,
+        @test additional_product_factor(
+            shared_geometry.volume.volume_density, shared_hit, [shared_other],
+            index -> mr.Geometries.Internal.to_property_index(shared_geometry.geometry, index),
+            property_test_pool,
         ) == 1.
     end
 

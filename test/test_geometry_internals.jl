@@ -1643,7 +1643,7 @@ end
     fixed = mr.fix([
         mr.Walls(position=0.0, permeability_surface=Inf, surface_density=0.0, dwell_time_surface=2.0),
         mr.Walls(position=1.0, permeability_surface=3.0, surface_density=2.0, dwell_time_surface=4.0),
-    ]; surface_relaxation=5.0)
+    ]; diffusivity=1.0, surface_relaxation=5.0)
     @test GI.max_permeability_non_inf(fixed) == 3.0
     @test GI.max_surface_relaxation(fixed) == 5.0
     @test GI.min_dwell_time(fixed) == 4.0
@@ -1652,7 +1652,7 @@ end
 
     local_pool = mr.fix(
         mr.Spheres(radius=1., volume_density=0.5, relative_diffusivity=0.25);
-        density=2., dwell_time=4.,
+        diffusivity=2., density=2., dwell_time=4.,
     )
     external_coefficient = 2 * sqrt(π) / (2 * 4 * sqrt(2.))
     local_coefficient = external_coefficient / (0.5 * sqrt(0.25))
@@ -1661,12 +1661,12 @@ end
 
     zero_density_pool = mr.fix(
         mr.Spheres(radius=1., volume_density=0.);
-        density=1., dwell_time=2.,
+        diffusivity=1., density=1., dwell_time=2.,
     )
     @test_throws ArgumentError GI.max_timestep_sticking(zero_density_pool, 1.0, 0.1)
     zero_diffusivity_pool = mr.fix(
         mr.Spheres(radius=1., relative_diffusivity=0.);
-        density=1., dwell_time=2.,
+        diffusivity=1., density=1., dwell_time=2.,
     )
     @test_throws ArgumentError GI.max_timestep_sticking(zero_diffusivity_pool, 1.0, 0.1)
 
@@ -1707,10 +1707,19 @@ end
     )
     free_property_pool = first(property_geometry.molecular_pools.free)
     bound_property_pool = first(property_geometry.molecular_pools.bound)
-    @test GI.permeability(property_geometry, property_intersection, free_property_pool) == 4.0
-    @test GI.surface_relaxation(property_geometry, property_intersection, free_property_pool) == 10.0
-    @test GI.surface_density(property_geometry, property_intersection, bound_property_pool) == 6.0
-    @test GI.dwell_time(property_geometry, property_intersection) == 8.0
+    property_inside = GI.IsInside(SVector{1, Tuple{Int}}(((2,),)))
+    @test mr.permeability(
+        free_property_pool, property_geometry, property_inside, property_intersection,
+    ) == 4.0
+    @test mr.surface_relaxivity(
+        free_property_pool, property_geometry, property_inside, property_intersection,
+    ) == 10.0
+    @test mr.surface_density(
+        bound_property_pool, property_geometry, property_inside, property_intersection,
+    ) == 6.0
+    @test mr.dwell_time_free(
+        free_property_pool, property_geometry, property_inside, property_intersection,
+    ) == SVector(8.0)
     gap_intersection = GI.Intersection(
         property_intersection.distance,
         property_intersection.indices,
@@ -1719,10 +1728,18 @@ end
         property_intersection.inside,
         true,
     )
-    @test GI.permeability(property_geometry, gap_intersection, free_property_pool) == Inf
-    @test GI.surface_relaxation(property_geometry, gap_intersection, free_property_pool) == 0.0
-    @test GI.surface_density(property_geometry, gap_intersection, bound_property_pool) == 0.0
-    @test GI.dwell_time(property_geometry, gap_intersection) == 0.0
+    @test mr.permeability(
+        free_property_pool, property_geometry, property_inside, gap_intersection; hit_gap=true,
+    ) == Inf
+    @test mr.surface_relaxivity(
+        free_property_pool, property_geometry, property_inside, gap_intersection; hit_gap=true,
+    ) == 0.0
+    @test mr.surface_density(
+        bound_property_pool, property_geometry, property_inside, gap_intersection; hit_gap=true,
+    ) == 0.0
+    @test mr.dwell_time_free(
+        free_property_pool, property_geometry, property_inside, gap_intersection; hit_gap=true,
+    ) == zero(SVector{1, Float64})
     mri_geometry = mr.fix(mr.Spheres(
         radius=[1.0, 2.0],
         R1_inside=[1.0, 2.0],
@@ -1743,15 +1760,15 @@ end
     )
     free_mri_pool = first(mri_geometry.molecular_pools.free)
     bound_mri_pool = first(mri_geometry.molecular_pools.bound)
-    @test GI.R1(mri_geometry, inside_second, free_mri_pool) == 2.0
-    @test GI.R2(mri_geometry, inside_second, free_mri_pool) == 4.0
-    @test GI.off_resonance(mri_geometry, inside_second, free_mri_pool) == 6.0
-    @test GI.R1(mri_geometry, inside_second, bound_mri_pool) == 2.0
-    @test GI.R2(mri_geometry, inside_second, bound_mri_pool) == 4.0
-    @test GI.off_resonance(mri_geometry, inside_second, bound_mri_pool) == 6.0
-    @test GI.R1(mri_geometry, inside_second, bound_mri_pool, mri_intersection) == 22.0
-    @test GI.R2(mri_geometry, inside_second, bound_mri_pool, mri_intersection) == 44.0
-    @test GI.off_resonance(mri_geometry, inside_second, bound_mri_pool, mri_intersection) == 66.0
+    @test mr.R1(free_mri_pool, mri_geometry, inside_second) == 2.0
+    @test mr.R2(free_mri_pool, mri_geometry, inside_second) == 4.0
+    @test mr.off_resonance(free_mri_pool, mri_geometry, inside_second) == 6.0
+    @test mr.R1(bound_mri_pool, mri_geometry, inside_second) == 2.0
+    @test mr.R2(bound_mri_pool, mri_geometry, inside_second) == 4.0
+    @test mr.off_resonance(bound_mri_pool, mri_geometry, inside_second) == 6.0
+    @test mr.R1(bound_mri_pool, mri_geometry, inside_second, mri_intersection) == 22.0
+    @test mr.R2(bound_mri_pool, mri_geometry, inside_second, mri_intersection) == 44.0
+    @test mr.off_resonance(bound_mri_pool, mri_geometry, inside_second, mri_intersection) == 66.0
 
     scalar_mri_geometry = mr.fix(mr.Spheres(
         radius=[1.0, 2.0],
@@ -1760,12 +1777,16 @@ end
         off_resonance_inside=5.0,
     ))
     inside_both = GI.IsInside(SVector{2, Tuple{Int}}((1,), (2,)))
-    @test GI.R1(scalar_mri_geometry, inside_both, first(scalar_mri_geometry.molecular_pools.free)) == 3.0
-    @test GI.R2(scalar_mri_geometry, inside_both, first(scalar_mri_geometry.molecular_pools.free)) == 4.0
-    @test GI.off_resonance(scalar_mri_geometry, inside_both, first(scalar_mri_geometry.molecular_pools.free)) == 5.0
-    @test GI.R1(mri_geometry, inside_both, bound_mri_pool) == 3.0
+    scalar_free_pool = first(scalar_mri_geometry.molecular_pools.free)
+    @test mr.R1(scalar_free_pool, scalar_mri_geometry, inside_both) == 3.0
+    @test mr.R2(scalar_free_pool, scalar_mri_geometry, inside_both) == 4.0
+    @test mr.off_resonance(scalar_free_pool, scalar_mri_geometry, inside_both) == 5.0
+    @test mr.R1(bound_mri_pool, mri_geometry, inside_both) == 3.0
 
-    @test GI.R1(mri_geometry, SVector(0.0, 0.0, 0.0), free_mri_pool) == 3.0
+    @test mr.R1(
+        free_mri_pool, mri_geometry,
+        GI.isinside_fixed(mri_geometry, SVector(0.0, 0.0, 0.0)),
+    ) == 3.0
 
     struct TestGeometry{N} <: PhysicalGeometry{N}
         value::Int
@@ -3352,7 +3373,9 @@ end
     @test_throws BoundsError Properties.get_value(
         pool_properties,
         (1,),
-        mr.MolecularPoolsConfig.FixedFreePool{3}(:missing, 1., 1., 0., 0., 0.),
+        mr.MolecularPoolsConfig.FixedFreePool{3, 2, 2}(
+            :missing, 1., 1., 0., 0., 0., SVector(0., 0.), SVector(0., 0.), 0., 0.,
+        ),
     )
     vector_pool_properties = Properties.GeometryPoolProperties((
         SVector(0.0, 1.0, 2.0),

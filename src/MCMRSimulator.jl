@@ -92,12 +92,16 @@ export Annuli, Cylinders, Walls, Spheres, FiniteCylinders, Mesh, load_mesh, read
 @compat public ObstructionGroup, IndexedObstruction, Annulus, Cylinder, Wall, Sphere, FiniteCylinder, Ring, Triangle, nvolumes, fix_susceptibility, fix, SWCFile, SWCNode 
 
 import .Geometries: BoundingBox, BoundingBoxNotSupported
-import .Geometries.Internal: FixedGeometry, surface_relaxation, surface_density, dwell_time, permeability, volume, surface, inverse_mean_free_path
+import .Geometries.Internal: FixedGeometry, volume, surface, inverse_mean_free_path
 export BoundingBox, BoundingBoxNotSupported
-@compat public FixedGeometry, surface_relaxation, surface_density, dwell_time, permeability, volume, surface, inverse_mean_free_path
+@compat public FixedGeometry, volume, surface, inverse_mean_free_path
 
-import .Properties: GlobalProperties, R1, R2, off_resonance
-@compat public GlobalProperties, R1, R2, off_resonance
+import .Properties: Property, R1, R2, off_resonance, diffusivity, volume_density,
+    surface_density, dwell_time_free, dwell_time_bound, free_exchange, bound_exchange,
+    permeability, surface_relaxivity
+export Property, R1, R2, off_resonance, diffusivity, volume_density,
+    surface_density, dwell_time_free, dwell_time_bound, free_exchange, bound_exchange,
+    permeability, surface_relaxivity
 
 import .MolecularPoolsConfig: FreePool, BoundPool, MolecularPools, FixedPool, FixedFreePool,
     FixedBoundPool, FixedMolecularPools

@@ -7,7 +7,7 @@ MRI properties determine the spin evolution for free and stuck particles. They i
 - the longitudinal relaxation rate `R1`
 - the transverse relaxation rate `R2`
 - the global `off_resonance` field (i.e., any off-resonance not caused by the sequence or the geometry magnetic susceptibility)
-At the [`Simulation`](@ref) level these parameters can be set by supplying the `R1`, `R2`, or `off_resonance` flags (see [`MCMRSimulator.GlobalProperties`](@ref)), such as:
+At the [`Simulation`](@ref) level these parameters can be set by supplying the `R1`, `R2`, or `off_resonance` flags, such as:
 ```julia
 simulation = Simulation(sequences, R2=1/80)
 ```
@@ -36,6 +36,6 @@ Local parameters will already have been set at an earlier stage during the creat
 
 ## Collision properties
 Collision properties determine the behaviour of spins at the time of a collision. Like MRI properties they can be set at the global level (while creating [`Simulation`](@ref)) or overwritten at the local level ([geometry](@ref geometry)). There are four such properties:
-- [`MCMRSimulator.surface_relaxation`](@ref): the rate with which transverse signal is lost at every collision. This rate is multiplied by the square root of the timestep to ensure the actual attenuation is timestep-indeptendent.
-- [`MCMRSimulator.permeability`](@ref): the rate of spins passing through the surface (arbitrary units). Set to infinity for a purely permeable surface and to zero for an impermeable surface (default). If the spins do not pass through, they will undergo regular reflection (or get stuck, see below). Like `MT_fraction` it will be adjusted to take into account the timestep.
-- [`MCMRSimulator.surface_density`](@ref) and [`MCMRSimulator.dwell_time`](@ref): These control the density and dwell time of spins on the surface. Depending on the MRI properties assigned to these stuck particles (see above), these stuck particles can be used to represent water stuck at the membranes due to surface tension or spins in the membrane itself (which is in exchange with the free water through magnetisation transfer).
+- `surface_relaxivity` sets the transverse signal loss at each collision for a free pool.
+- `permeability` sets the rate of spins passing through the surface (arbitrary units); it can also be set per free pool. Set it to infinity for a fully permeable surface and zero for an impermeable surface. If spins do not pass through, they undergo regular reflection or may get stuck. Its effect is adjusted for the timestep.
+- `surface_density` sets the fallback density of stuck spins; a bound pool can supply its own `density`. `dwell_time` supplies the fallback residence time, with pool-pair values available in `MolecularPools.dwell_time`. These settings can represent water temporarily stuck at membranes or spins in a membrane pool that exchanges with free water.

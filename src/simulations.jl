@@ -5,13 +5,13 @@ module Simulations
 import StaticArrays: SVector, SizedVector
 import ..Geometries: ObstructionGroup, fix
 import ..Geometries: BoundingBox, BoundingBoxNotSupported
-import ..Geometries.Internal: FixedGeometry, susceptibility_off_resonance, isinside_fixed, all_geometry_ids, inside_cache_type, sorted_property_indices
+import ..Geometries.Internal: FixedGeometry, IsInside, susceptibility_off_resonance, isinside_fixed, all_geometry_ids, inside_cache_type, sorted_property_indices
 import ..Reflections: previous_hit
 import ..Spins: Spin, Snapshot, SpinOrientation, UserGeometry, isinside, static_vector_type, stuck, spin_type
 import ..Methods: get_time
-import ..Properties: GlobalProperties, R1, R2, off_resonance
 import ..TimeSteps: TimeStep
 import ..SequenceParts: SequenceWaveform, MultSequencePart, parts
+import ..Properties: Property
 
 
 """
@@ -63,7 +63,6 @@ struct Simulation{N, NG, G<:FixedGeometry}
     # N sequences, datatype T
     sequences :: Vector{SequenceWaveform}
     diffusivity :: Float64
-    properties :: GlobalProperties
     geometry :: G
     timestep :: TimeStep
     flatten::Bool
@@ -71,7 +70,6 @@ struct Simulation{N, NG, G<:FixedGeometry}
     function Simulation(
         sequences::Vector,
         diffusivity::Float64,
-        properties::GlobalProperties,
         geometry::FixedGeometry,
         timestep::TimeStep,
         flatten::Bool,
@@ -82,7 +80,6 @@ struct Simulation{N, NG, G<:FixedGeometry}
         new{nseq, length(geometry), typeof(geometry)}(
             sequence_waveforms,
             diffusivity,
-            properties,
             geometry,
             timestep,
             flatten,
@@ -179,6 +176,10 @@ function Simulation(
     end
     geometry = fix(
         geometry;
+        diffusivity,
+        R1,
+        R2,
+        off_resonance,
         permeability,
         density=surface_density,
         dwell_time,
@@ -186,7 +187,6 @@ function Simulation(
         debug,
     )
 
-    default_properties = GlobalProperties(; R1=R1, R2=R2, off_resonance=off_resonance)
     maximum_pool_diffusivity = maximum(
         (isnothing(pool.diffusivity) ? Float64(diffusivity) : pool.diffusivity
          for pool in geometry.molecular_pools.free);
@@ -199,7 +199,6 @@ function Simulation(
     return Simulation(
         sequences, 
         Float64(diffusivity),
-        default_properties,
         geometry,
         timestep,
         flatten,
@@ -211,8 +210,7 @@ function Base.show(io::IO, sim::Simulation{N}) where {N}
     seq_text = sim.flatten ? "single sequence" : "$N sequences"
     print(io, "Simulation($seq_text, ")
     show(io, sim.geometry)
-    print(io, ", D=$(sim.diffusivity)um^2/ms, ")
-    show(io, sim.properties)
+    print(io, ", D=$(sim.diffusivity)um^2/ms")
     print(io, ", $(n_timesteps(sim)) time steps)")
 end
 
@@ -312,12 +310,28 @@ end
 produces_off_resonance(sim::Simulation) = produces_off_resonance(sim.geometry)
 propose_times(sim::Simulation, t_start, t_end) = propose_times(sim.time_controller, t_start, t_end, sim.sequences, sim.diffusivity)
 
-for symbol in (:R1, :R2, :off_resonance)
-    @eval begin
-        function $symbol(spin_or_pos, simulation::Simulation)
-            $symbol(spin_or_pos, simulation.geometry, simulation.properties)
-        end
-    end
+
+function (prop::Property{name})(simulation::Simulation, spin::Spin) where {name}
+    isnothing(spin.pool) && throw(ArgumentError(
+        "spin must be assigned a fixed pool before querying a simulation property",
+    ))
+    previous = previous_hit(spin.reflection)
+    inside = isnothing(spin.isinside) || isnothing(spin.property_indices) ?
+        isinside_fixed(simulation.geometry, spin.position, previous) :
+        IsInside(spin.isinside, spin.property_indices)
+    collision = stuck(spin) ? previous : nothing
+    hit_gap = !isnothing(collision) && collision.hit_gap
+    prop(spin.pool, simulation.geometry, inside, collision; hit_gap)
+end
+
+function (prop::Property{name})(simulation::Simulation, position::AbstractVector{<:Real}) where {name}
+    isempty(simulation.geometry.molecular_pools.free) && throw(ArgumentError(
+        "A free pool is required to evaluate a property at a position",
+    ))
+    pool = first(simulation.geometry.molecular_pools.free)
+    fixed_position = SVector{3, Float64}(position)
+    inside = isinside_fixed(simulation.geometry, fixed_position)
+    prop(pool, simulation.geometry, inside)
 end
 
 """

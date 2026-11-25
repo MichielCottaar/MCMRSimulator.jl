@@ -1,5 +1,13 @@
 @testset "test_permeability.jl" begin
     free_pool(geometry) = only(geometry.molecular_pools.free)
+    function permeability_probability(geometry, collision, inside, timestep, pool)
+        rate = mr.permeability(
+            pool, geometry, inside, collision; hit_gap=collision.hit_gap,
+        )
+        mr.Geometries.Internal.permeability_probability(
+            geometry, collision, inside, timestep, pool, rate,
+        )
+    end
     @testset "Directional permeability uses the hit volume factor" begin
         internal = mr.Geometries.Internal
         theta = 0.1
@@ -19,7 +27,7 @@
         activity_ratio = 9 * sqrt(4.)
 
         uniform = mr.fix(mr.Spheres(radius=1., permeability=theta))
-        uniform_enter = internal.permeability_probability(
+        uniform_enter = permeability_probability(
             uniform,
             internal.detect_intersection(uniform, outside_position, inside_position),
             internal.isinside_fixed(uniform, outside_position),
@@ -27,8 +35,8 @@
             free_pool(uniform),
         )
 
-        enter_probability = internal.permeability_probability(geometry, enter, outside, timestep, free_pool(geometry))
-        leave_probability = internal.permeability_probability(geometry, leave, inside, timestep, free_pool(geometry))
+        enter_probability = permeability_probability(geometry, enter, outside, timestep, free_pool(geometry))
+        leave_probability = permeability_probability(geometry, leave, inside, timestep, free_pool(geometry))
         @test enter_probability ≈ uniform_enter * sqrt(activity_ratio)
         @test leave_probability ≈ uniform_enter / sqrt(activity_ratio)
         @test enter_probability / leave_probability ≈ activity_ratio
@@ -47,7 +55,7 @@
             perfectly_permeable, outside_position, inside_position,
         )
         outside = internal.isinside_fixed(perfectly_permeable, outside_position)
-        @test_throws ArgumentError internal.permeability_probability(
+        @test_throws ArgumentError permeability_probability(
             perfectly_permeable, enter, outside, timestep, free_pool(perfectly_permeable),
         )
 
@@ -56,7 +64,7 @@
         ))
         enter = internal.detect_intersection(too_permeable, outside_position, inside_position)
         outside = internal.isinside_fixed(too_permeable, outside_position)
-        @test_throws ArgumentError internal.permeability_probability(
+        @test_throws ArgumentError permeability_probability(
             too_permeable, enter, outside, 10., free_pool(too_permeable),
         )
 
@@ -65,13 +73,13 @@
         ))
         enter = internal.detect_intersection(zero_density, outside_position, inside_position)
         outside = internal.isinside_fixed(zero_density, outside_position)
-        @test_throws ArgumentError internal.permeability_probability(
+        @test_throws ArgumentError permeability_probability(
             zero_density, enter, outside, timestep, free_pool(zero_density),
         )
         impermeable = mr.fix(mr.Spheres(radius=1., volume_density=0., permeability=0.))
         enter = internal.detect_intersection(impermeable, outside_position, inside_position)
         outside = internal.isinside_fixed(impermeable, outside_position)
-        @test internal.permeability_probability(impermeable, enter, outside, timestep, free_pool(impermeable)) == 0.
+        @test permeability_probability(impermeable, enter, outside, timestep, free_pool(impermeable)) == 0.
     end
 
     @testset "Permeability timestep target is the maximum pass probability" begin
@@ -88,7 +96,7 @@
         inside_position = SVector(0., 0., 0.)
         collision = internal.detect_intersection(geometry, outside_position, inside_position)
         outside = internal.isinside_fixed(geometry, outside_position)
-        @test internal.permeability_probability(geometry, collision, outside, timestep, free_pool(geometry)) ≈
+        @test permeability_probability(geometry, collision, outside, timestep, free_pool(geometry)) ≈
             target_probability rtol=1e-10
 
         multiple_surfaces = mr.fix(mr.Spheres(

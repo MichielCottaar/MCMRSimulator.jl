@@ -147,7 +147,10 @@ const fix = mr.Geometries.Fix.fix
         R1_surface=5.0,
         permeability_surface=[6.0, 7.0],
     )
-    default_molecular_pools = mr.MolecularPoolsConfig.fix_pools(mr.MolecularPools())
+    default_molecular_pools = mr.MolecularPoolsConfig.fix_pools(
+        mr.MolecularPools(); dwell_time=8.0, surface_relaxivity=9.0,
+        surface_density=10.0,
+    )
     cylinder_properties = FixProperties.fix_properties(
         cylinders,
         default_molecular_pools;
@@ -230,9 +233,10 @@ end
     @test homogeneous.geometry isa Transformations.Rotate
 
     @test fix([]).geometry isa mr.Geometries.Internal.PhysicalGeometries.Groups.GeometryTuple
-    @test_throws MethodError fix(group; R1=1.0)
-    @test_throws MethodError fix(group; R2=1.0)
-    @test_throws MethodError fix(group; off_resonance=1.0)
+    fallback_fixed = fix(group; R1=1.0, R2=2.0, off_resonance=3.0)
+    @test first(fallback_fixed.molecular_pools.free).R1 == 1.0
+    @test first(fallback_fixed.molecular_pools.free).R2 == 2.0
+    @test first(fallback_fixed.molecular_pools.free).off_resonance == 3.0
     @test_throws MethodError fix(group; relaxation=1.0)
 
     mesh = mr.Mesh(

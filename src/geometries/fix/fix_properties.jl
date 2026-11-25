@@ -177,7 +177,16 @@ function _pair_property_tree(group, field_name::Symbol, category::Symbol, source
             if diagonal_zero && source.name === destination.name
                 _property_node(0.)
             else
-                _property_node(group, field_name, category, default, indices;
+                pair_default = if field_name === :dwell_time
+                    source isa FixedFreePool ?
+                        source.dwell_time_free[pool_index(destination)] :
+                        source.dwell_time_bound[pool_index(destination)]
+                elseif field_name === :bound_exchange
+                    source.bound_exchange[pool_index(destination)]
+                else
+                    default
+                end
+                _property_node(group, field_name, category, pair_default, indices;
                                pool_pair=(source, destination))
             end
         end
@@ -282,7 +291,10 @@ function _surface_properties(
     free_values = map(free_fields) do field_name
         _pool_tree(
             pools.free,
-            pool -> _property_node(group, field_name, category, getproperty(defaults, field_name), indices; pool),
+            pool -> begin
+                default = field_name === :permeability ? pool.permeability : pool.surface_relaxivity
+                _property_node(group, field_name, category, default, indices; pool)
+            end,
             () -> _property_node(group, field_name, category, getproperty(defaults, field_name), indices),
         )
     end
@@ -350,8 +362,16 @@ function _zero_surface(
         R1 = GeometryLeafProperties(0.0),
         R2 = GeometryLeafProperties(0.0),
         off_resonance = GeometryLeafProperties(0.0),
-        permeability = GeometryLeafProperties(Float64(permeability)),
-        surface_relaxation = GeometryLeafProperties(Float64(surface_relaxation)),
+        permeability = _pool_tree(
+            pools.free,
+            pool -> GeometryLeafProperties(pool.permeability),
+            () -> GeometryLeafProperties(Float64(permeability)),
+        ),
+        surface_relaxation = _pool_tree(
+            pools.free,
+            pool -> GeometryLeafProperties(pool.surface_relaxivity),
+            () -> GeometryLeafProperties(Float64(surface_relaxation)),
+        ),
         dwell_time = GeometryLeafProperties(Float64(dwell_time)),
         dwell_time_from_free = GeometryLeafProperties(SVector{length(pools.bound), Float64}(ntuple(_ -> Float64(dwell_time), length(pools.bound)))),
         dwell_time_from_bound = GeometryLeafProperties(SVector{length(pools.free), Float64}(ntuple(_ -> Float64(dwell_time), length(pools.free)))),

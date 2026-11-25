@@ -90,6 +90,9 @@ simulator_movie
 ```
 
 ## Probing MCMR internals
+The callable property tokens are `R1`, `R2`, `off_resonance`, `diffusivity`,
+`volume_density`, `surface_density`, `dwell_time_free`, `dwell_time_bound`,
+`free_exchange`, `bound_exchange`, `permeability`, and `surface_relaxivity`.
 ```@docs
 MCMRSimulator.gyromagnetic_ratio
 MCMRSimulator.get_rotation
@@ -101,14 +104,7 @@ MCMRSimulator.IndexedObstruction
 MCMRSimulator.nvolumes
 MCMRSimulator.fix_susceptibility
 MCMRSimulator.FixedGeometry
-MCMRSimulator.surface_relaxation
-MCMRSimulator.surface_density
-MCMRSimulator.dwell_time
-MCMRSimulator.permeability
-MCMRSimulator.GlobalProperties
-MCMRSimulator.R1
-MCMRSimulator.R2
-MCMRSimulator.off_resonance
+MCMRSimulator.Property
 MCMRSimulator.run_main
 ```
 

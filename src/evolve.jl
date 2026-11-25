@@ -14,11 +14,13 @@ import ..Methods: get_time
 import ..Spins: @spin_rng, Spin, Snapshot, stuck, SpinOrientationSum, get_sequence, orientation, SpinOrientation, static_vector_type, isinside
 import ..Simulations: Simulation, _to_snapshot, spin_type
 import ..Relax: relax!
-import ..Properties: GlobalProperties, stick_probability
+import ..Properties: stick_probability, diffusivity, volume_density, surface_density,
+    dwell_time_free, dwell_time_bound, surface_relaxivity, permeability
 import ..Subsets: Subset, get_subset
 import ..Reflections: Reflection, possible_reflection_types, previous_hit, direction
 import ..MolecularPoolsConfig: FixedPool, FixedFreePool, FixedBoundPool
-import ..Geometries.Internal: Intersection, detect_intersection, surface_relaxation, permeability_probability, surface_density, dwell_time, dwell_time_from_free, dwell_time_from_bound, FixedGeometry, to_inside_index, is_liminal, tortuosity_transform, IsInside, relative_diffusivity, volume_density
+import ..Geometries.Internal: Intersection, detect_intersection, permeability_probability,
+    FixedGeometry, to_inside_index, is_liminal, tortuosity_transform, IsInside
 import ..Geometries.Internal: update_property_indices!
 
 function _update_isinside!(spin::Spin, reflection::Reflection, geometry::FixedGeometry)
@@ -525,7 +527,7 @@ function readout_internal(snapshot::Snapshot{0}, simulation::Simulation{0}, new_
     if :readouts in keys(kwargs)
         error("readout timings should be set as the 3rd positional argument, not a keyword argument.")
     end
-    sim_1 = Simulation([empty_sequence()], simulation.diffusivity, simulation.properties, simulation.geometry, simulation.timestep, true, simulation.verbose)
+    sim_1 = Simulation([empty_sequence()], simulation.diffusivity, simulation.geometry, simulation.timestep, true, simulation.verbose)
     snapshot_1 = _to_snapshot(Snapshot(snapshot, 1), sim_1, 500)
     return Snapshot(readout_internal(snapshot_1, sim_1, new_readout_times; kwargs...), 0)
 end
@@ -541,7 +543,7 @@ function readout(spins::Integer, simulation::Simulation{N}, new_readout_times=no
         if !return_snapshot
             error("`return_snapshot` should be set to true when running a simulation with 0 sequences")
         end
-        result = readout(spins, Simulation([empty_sequence()], simulation.diffusivity, simulation.properties, simulation.geometry, simulation.timestep, true, simulation.verbose), new_readout_times; bounding_box=bounding_box, return_snapshot=return_snapshot, kwargs...)
+        result = readout(spins, Simulation([empty_sequence()], simulation.diffusivity, simulation.geometry, simulation.timestep, true, simulation.verbose), new_readout_times; bounding_box=bounding_box, return_snapshot=return_snapshot, kwargs...)
         return Snapshot(result, 0)
     else
         total_magnetisations = spins * N
@@ -686,11 +688,8 @@ function draw_step!(spin::Spin{N}, pool::P, simulation::Simulation{N}, parts::Mu
     history
 end
 
-_pool_diffusivity(simulation, pool::FixedFreePool) =
-    isnothing(pool.diffusivity) ? simulation.diffusivity : pool.diffusivity
-
 _local_diffusivity(simulation, inside, pool::FixedFreePool) =
-    _pool_diffusivity(simulation, pool) * relative_diffusivity(simulation.geometry, inside, pool)
+    diffusivity(pool, simulation.geometry, inside)
 
 function _start_step!(spin, pool::FixedFreePool, simulation, parts, B0s, test_new_pos, history)
     inside = IsInside(spin.isinside, spin.property_indices)
@@ -715,8 +714,9 @@ end
 function _advance_bound!(spin, pool::P, reflection::R, simulation, parts, B0s,
                          fraction, budget, history) where {P<:FixedBoundPool, R<:Reflection}
     budget <= 0 && return _exhaust_step!(spin)
-    residence = -log(rand()) * first(dwell_time_from_bound(
-        simulation.geometry, previous_hit(reflection), pool,
+    inside = IsInside(spin.isinside, spin.property_indices)
+    residence = -log(rand()) * first(dwell_time_bound(
+        pool, simulation.geometry, inside, previous_hit(reflection),
     )) / parts.duration
     relax!(spin, pool, reflection.inside, simulation, parts, fraction,
            min(1., fraction + residence), B0s)
@@ -789,14 +789,21 @@ end
 function _process_collision!(spin, pool::P, inside::I, reflection::R, collision::C,
     simulation, timestep, new_pos, ratio, diffusivity, fraction, distance
 ) where {P<:FixedFreePool, I, R, C<:Intersection}
-    relaxation = surface_relaxation(simulation.geometry, collision, pool)
+    relaxation = surface_relaxivity(
+        pool, simulation.geometry, inside, collision; hit_gap=collision.hit_gap,
+    )
     if !iszero(relaxation)
         attenuation = exp(-sqrt(timestep) * relaxation)
         for orientation in spin.orientations
             orientation.transverse *= attenuation
         end
     end
-    probability = permeability_probability(simulation.geometry, collision, inside, timestep, pool)
+    surface_permeability = permeability(
+        pool, simulation.geometry, inside, collision; hit_gap=collision.hit_gap,
+    )
+    probability = permeability_probability(
+        simulation.geometry, collision, inside, timestep, pool, surface_permeability,
+    )
     passes = isone(probability) || !(iszero(probability) || rand() > probability)
     moved = isnothing(reflection) ? 0. : reflection.diffusivity_time_moved
     moved += diffusivity * (1 - fraction) * distance * timestep
@@ -812,10 +819,12 @@ function _adsorbed_pool(pool::P, inside::I, collision::C, simulation, timestep, 
 ) where {P<:FixedFreePool, I, C<:Intersection}
     isempty(simulation.geometry.molecular_pools.bound) && return nothing
     bound_pool = first(simulation.geometry.molecular_pools.bound)
-    density = surface_density(simulation.geometry, collision, bound_pool)
+    density = surface_density(
+        bound_pool, simulation.geometry, inside, collision; hit_gap=collision.hit_gap,
+    )
     if !iszero(density) && rand() < stick_probability(density,
-        first(dwell_time_from_free(simulation.geometry, collision, pool)),
-        diffusivity, timestep, volume_density(simulation.geometry, inside, pool))
+        first(dwell_time_free(pool, simulation.geometry, inside, collision; hit_gap=collision.hit_gap)),
+        diffusivity, timestep, volume_density(pool, simulation.geometry, inside))
         return bound_pool
     end
     nothing

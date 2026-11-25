@@ -27,12 +27,10 @@ import ..Reflections: Reflection, has_intersection, has_hit, previous_hit, possi
 import ..Geometries.Internal:
     random_surface_positions, volume_sampling,
     FixedGeometry,
-    isinside_fixed, IsInside, inside_cache_type, property_cache_type, sorted_property_indices,
-    R1, R2, off_resonance, susceptibility_off_resonance
+    isinside_fixed, IsInside, inside_cache_type, property_cache_type, sorted_property_indices
 import ..Geometries.User: LiminalGeometry
 import ..Geometries.User.Obstructions: ObstructionGroup, IndexedObstruction
 import ..Methods: get_time, norm_angle
-import ..Properties: GlobalProperties
 import ..MolecularPoolsConfig: FixedPool, FixedFreePool, FixedBoundPool, pool_state_type
 
 const MAX_EMPTY_SPIN_SAMPLING_ATTEMPTS = 100
@@ -552,85 +550,6 @@ function orientation(s :: Snapshot; mean=false)
     nvalid = count(spin -> spin.status == :valid, s.spins)
     return mean && !iszero(nvalid) ? result ./ nvalid : result
 end
-
-for symbol in (:R1, :R2)
-    @eval begin
-        """
-            $($symbol)(snapshot, geometry, global_properties)
-            $($symbol)(spins, geometry, global_properties)
-            $($symbol)(positions, geometry, global_properties)
-        
-        Returns the $($symbol) experienced by the [`Spin`](@ref) objects given the surface and volume properties of the [`FixedGeometry`](@ref).
-        Alternatively, the `position` of the spins can be provided. In that case the spins will be presumed to be free.
-        """
-        function $symbol(position::AbstractVector{<:Number}, geometry, global_properties::GlobalProperties=GlobalProperties())
-            $symbol(Spin(; position=position, nsequences=0), geometry, global_properties)
-        end
-        function $symbol(snap::Snapshot, geometry, global_properties::GlobalProperties=GlobalProperties())
-            $symbol(snap.spins, geometry, global_properties)
-        end
-        function $symbol(spin::Spin, geometry, global_properties::GlobalProperties=GlobalProperties())
-            $symbol([spin], geometry, global_properties)[1]
-        end
-        function $symbol(positions::AbstractVector{<:AbstractVector{<:Number}}, geometry, global_properties::GlobalProperties=GlobalProperties())
-            $symbol(Spin.(positions), geometry, global_properties)
-        end
-        function $symbol(spins::AbstractVector{<:Spin}, geometry, global_properties::GlobalProperties=GlobalProperties())
-            fg = fix(geometry)
-            return $symbol(spins, fg, global_properties)
-        end
-        function $symbol(spins::AbstractVector{<:Spin}, geometry::FixedGeometry, global_properties::GlobalProperties=GlobalProperties())
-            [
-                $symbol(
-                    sp.position,
-                    geometry,
-                    global_properties,
-                    previous_hit(sp.reflection),
-                    _pool_for_spin(sp, geometry),
-                )
-                for sp in spins
-            ]
-        end
-    end
-end
-
-
-"""
-    off_resonance(snapshot, geometry, global_properties)
-    off_resonance(spin(s), geometry, global_properties)
-    off_resonance(position(s), geometry, global_properties)
-
-Computes the off-resonance field experienced by each spin in the [`Snapshot`](@ref).
-
-A tuple is returned with:
-1. the off-resonance field due to susceptibility sources in ppm (e.g., myelin/iron).
-2. the off-resonance field due to other sources in kHz (i.e., `off_resonance=...` set by the user).
-"""
-off_resonance(snap::Snapshot, geometry, global_properties::GlobalProperties=GlobalProperties()) = off_resonance(snap.spins, geometry, global_properties)
-
-function off_resonance(spins::AbstractVector{<:Spin}, geometry, global_properties::GlobalProperties=GlobalProperties())
-    fg = fix(geometry)
-
-    function get_both_offresonance(spin::Spin)
-        previous = previous_hit(spin.reflection)
-        inside_state = isnothing(spin.isinside) ?
-            isinside_fixed(fg, spin.position, previous) :
-            IsInside(spin.isinside, spin.property_indices)
-        susc = susceptibility_off_resonance(
-            fg, spin.position, previous, inside_state,
-        )
-        other = off_resonance(
-            spin.position, fg, global_properties, previous, _pool_for_spin(spin, fg),
-        )
-        return (susc, other)
-    end
-    return get_both_offresonance.(spins)
-end
-
-off_resonance(spin::Spin, geometry, global_properties::GlobalProperties=GlobalProperties()) = off_resonance([spin], geometry, global_properties)[1]
-off_resonance(position::AbstractVector{<:Number}, geometry, global_properties::GlobalProperties=GlobalProperties()) = off_resonance(Spin(position=position, nsequences=0), geometry, global_properties)
-off_resonance(positions::AbstractVector{<:AbstractVector{<:Number}}, geometry, global_properties::GlobalProperties=GlobalProperties()) = off_resonance(Spin.(position), geometry, global_properties)
-
 
 """
     SpinOrientationSum(snapshot)

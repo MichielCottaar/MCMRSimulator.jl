@@ -50,7 +50,8 @@
                 mr.FreePool(:water; diffusivity=pool_diffusivity)
             pools = mr.MolecularPoolsConfig.MolecularPools(free=[pool], bound=[])
             fixed_geometry = mr.Geometries.Fix.fix(
-                mr.Spheres(radius=10., relative_diffusivity=relative_diffusivity), pools,
+                mr.Spheres(radius=10., relative_diffusivity=relative_diffusivity), pools;
+                diffusivity=global_diffusivity,
             )
             simulation = mr.Simulation(
                 [], geometry=fixed_geometry, diffusivity=global_diffusivity,
@@ -163,9 +164,9 @@
         @test isconcretetype(eltype(spin.property_indices))
         inside = internal.IsInside(spin.isinside, spin.property_indices)
         pool = only(fixed.molecular_pools.free)
-        @test internal.R1(fixed, inside, pool) ≈ 0.3
-        @test internal.R2(fixed, inside, pool) ≈ 0.4
-        @test internal.off_resonance(fixed, inside, pool) ≈ 1.1
+        @test mr.R1(pool, fixed, inside) ≈ 0.3
+        @test mr.R2(pool, fixed, inside) ≈ 0.4
+        @test mr.off_resonance(pool, fixed, inside) ≈ 1.1
         @test internal.isinside_fixed(fixed, spin.position).property_indices == spin.property_indices
 
         for copied in (deepcopy(spin), mr.Spin(spin, 2), mr.get_sequence(spin, 1))
@@ -191,7 +192,7 @@
             @test spin.property_indices == sort([
                 internal.to_property_index(fixed.geometry, path) for path in spin.isinside
             ])
-            @test internal.R1(fixed, internal.IsInside(spin.isinside, cache), pool) ≈ 0.3
+            @test mr.R1(pool, fixed, internal.IsInside(spin.isinside, cache)) ≈ 0.3
         end
         @test length(spin.property_indices) == 4
     end
