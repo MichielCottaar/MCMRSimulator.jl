@@ -103,15 +103,17 @@ end
 
 """
     gap_value(property, pool)
+    gap_value(property, N_free, N_bound)
 
 Returns the property value for gaps.
 """
-gap_value(::Property, ::FixedPool) = 0.
-gap_value(::Property{:permeability}, ::FixedPool) = Inf
-gap_value(::Property{:dwell_time_from_free}, ::FixedPool{I, Nf, Nb}) where {I, Nf, Nb} = zero(SVector{Nb, Float64})
-gap_value(::Property{:dwell_time_from_bound}, ::FixedPool{I, Nf, Nb}) where {I, Nf, Nb} = zero(SVector{Nf, Float64})
-gap_value(::Property{:free_exchange}, ::FixedPool{I, Nf, Nb}) where {I, Nf, Nb} = zero(SVector{Nf, Float64})
-gap_value(::Property{:bound_exchange}, ::FixedPool{I, Nf, Nb}) where {I, Nf, Nb} = zero(SVector{Nb, Float64})
+gap_value(prop::Property, ::FixedPool{I, Nf, Nb}) where {I, Nf, Nb} = gap_value(prop, Val(Nf), Val(Nb))
+gap_value(::Property{:permeability}, ::Val{Nf}, ::Val{Nb}) where {Nf, Nb} = Inf
+gap_value(::Property{:dwell_time_from_free}, ::Val{Nf}, ::Val{Nb}) where {Nf, Nb} = zero(SVector{Nb, Float64})
+gap_value(::Property{:dwell_time_from_bound}, ::Val{Nf}, ::Val{Nb}) where {Nf, Nb} = zero(SVector{Nf, Float64})
+gap_value(::Property{:free_exchange}, ::Val{Nf}, ::Val{Nb}) where {Nf, Nb} = zero(SVector{Nf, Float64})
+gap_value(::Property{:bound_exchange}, ::Val{Nf}, ::Val{Nb}) where {Nf, Nb} = zero(SVector{Nb, Float64})
+
 
 
 function (prop::Property{name})(pool::FixedFreePool) where {name}
