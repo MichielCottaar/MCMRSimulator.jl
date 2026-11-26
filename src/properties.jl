@@ -5,11 +5,7 @@ For the main interface see [`Simulation`](@ref MCMRSimulator.Simulations.Simulat
 """
 module Properties
 
-import ..Geometries.Internal
-import ..Geometries.Internal: stick_rate_coefficient
-import ..MolecularPoolsConfig: FixedFreePool, FixedBoundPool, FixedPool
 import StaticArrays: SVector
-
 
 """
     {property}(fixed_pool)
@@ -107,98 +103,17 @@ end
 
 Returns the property value for gaps.
 """
-gap_value(prop::Property, ::FixedPool{I, Nf, Nb}) where {I, Nf, Nb} = gap_value(prop, Val(Nf), Val(Nb))
+gap_value(::Property, ::Val{Nf}, ::Val{Nb}) where {Nf, Nb} = 0.
 gap_value(::Property{:permeability}, ::Val{Nf}, ::Val{Nb}) where {Nf, Nb} = Inf
-gap_value(::Property{:dwell_time_from_free}, ::Val{Nf}, ::Val{Nb}) where {Nf, Nb} = zero(SVector{Nb, Float64})
-gap_value(::Property{:dwell_time_from_bound}, ::Val{Nf}, ::Val{Nb}) where {Nf, Nb} = zero(SVector{Nf, Float64})
-gap_value(::Property{:free_exchange}, ::Val{Nf}, ::Val{Nb}) where {Nf, Nb} = zero(SVector{Nf, Float64})
-gap_value(::Property{:bound_exchange}, ::Val{Nf}, ::Val{Nb}) where {Nf, Nb} = zero(SVector{Nb, Float64})
+gap_value(::Property{:dwell_time_from_free}, ::Val{Nf}, ::Val{Nb}) where {Nf, Nb} =
+    zero(SVector{Nb, Float64})
+gap_value(::Property{:dwell_time_from_bound}, ::Val{Nf}, ::Val{Nb}) where {Nf, Nb} =
+    zero(SVector{Nf, Float64})
+gap_value(::Property{:free_exchange}, ::Val{Nf}, ::Val{Nb}) where {Nf, Nb} =
+    zero(SVector{Nf, Float64})
+gap_value(::Property{:bound_exchange}, ::Val{Nf}, ::Val{Nb}) where {Nf, Nb} =
+    zero(SVector{Nb, Float64})
 
 
 
-function (prop::Property{name})(pool::FixedFreePool) where {name}
-    if !for_free_pool(prop)
-        error("Property $(name) not defined for free water pool $(pool.name).")
-    end
-    return getproperty(pool, name)
-end
-
-function (prop::Property{name})(pool::FixedBoundPool) where {name}
-    name === :diffusivity && return 0.
-    if !for_bound_pool(prop)
-        error("Property $(name) not defined for bound water pool $(pool.name).")
-    end
-    return getproperty(pool, name)
-end
-
-(::Property{:diffusivity})(pool::FixedBoundPool, geometry, isinside, collision=nothing; hit_gap=false) = 0.
-
-function (prop::Property{name})(pool::FixedPool, geometry, isinside, collision=nothing; hit_gap=false) where {name}
-    retrieve_surface = !isnothing(collision)
-    if !retrieve_surface && !is_volume_property(prop)
-        error("Cannot retreive surface property $name without providing the collision with a surface element.")
-    end
-    if retrieve_surface && !is_surface_property(prop)
-        error("Cannot retreive volume property $name when a collision has been provided.")
-    end
-    if retrieve_surface && pool isa FixedFreePool && for_bound_pool(prop) && for_free_pool(prop)
-        error("Surface MRI properties for bound pools cannot be queried with a free pool collision.")
-    end
-
-    if hit_gap
-        if !is_surface_property(prop)
-            error("Cannot retreive volume property $name for a gap")
-        end
-        return gap_value(prop, pool)
-    end
-
-    base = prop(pool)
-
-    accumulator = accumulate_volume(prop)
-    volume_name = name === :diffusivity ? :relative_diffusivity : name
-    after_volume = if isnothing(accumulator)
-        base
-    else
-        accumulator(base, Internal.accumulate_value(
-            accumulator, getfield(geometry.volume, volume_name), geometry, isinside, pool,
-        ))
-    end
-    if !retrieve_surface
-        return after_volume
-    end
-    surface_value = Internal.get_value(getfield(geometry.surface, name), collision, pool)
-    if isnothing(accumulator)
-        return surface_value
-    else
-        return accumulator(after_volume, surface_value)
-    end
-end
-
-
-"""
-    stick_probability(surface_density, dwell_time, diffusivity, timestep[, volume_density=1.])
-
-Computes the probability of a spin getting stuck at the surface given
-a [`surface_density`](@ref) and [`dwell_time`](@ref)
-as well as the local diffusivity (in um^2/ms), timestep (in ms), and local
-volume density relative to extracellular water. The local volume density
-defaults to one.
-"""
-function stick_probability(
-    surface_density::Number,
-    dwell_time::Number,
-    diffusivity::Number,
-    timestep::Number,
-    volume_density::Number=1.,
-)
-    coefficient = stick_rate_coefficient(
-        surface_density, dwell_time, diffusivity, volume_density,
-    )
-    probability = -expm1(-coefficient * sqrt(timestep))
-    probability > 1 && throw(ArgumentError(
-        "Magnetisation-transfer sticking probability exceeds 1; " *
-        "the timestep is too large to model magnetisation transfer accurately.",
-    ))
-    probability
-end
 end

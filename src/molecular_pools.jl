@@ -9,6 +9,7 @@ module MolecularPoolsConfig
 
 import LinearAlgebra: diag
 import StaticArrays: SVector
+import ..Properties: Property, for_free_pool, for_bound_pool, gap_value
 
 export FreePool, BoundPool, MolecularPools, FixedPool, FixedFreePool, FixedBoundPool,
     FixedMolecularPools, PoolSpecificValues, fix_pools
@@ -194,6 +195,24 @@ struct FixedBoundPool{I, Nf, Nb} <: FixedPool{I, Nf, Nb}
     dwell_time_from_bound::SVector{Nf, Float64}
     bound_exchange::SVector{Nb, Float64}
 end
+
+function (prop::Property{name})(pool::FixedFreePool) where {name}
+    for_free_pool(prop) || throw(ArgumentError(
+        "Property $name is not defined for free pool $(pool.name)",
+    ))
+    getproperty(pool, name)
+end
+
+function (prop::Property{name})(pool::FixedBoundPool) where {name}
+    name === :diffusivity && return 0.
+    for_bound_pool(prop) || throw(ArgumentError(
+        "Property $name is not defined for bound pool $(pool.name)",
+    ))
+    getproperty(pool, name)
+end
+
+gap_value(prop::Property, pool::FixedPool{I, Nf, Nb}) where {I, Nf, Nb} =
+    gap_value(prop, Val(Nf), Val(Nb))
 
 """
     MolecularPools(; free=[FreePool(:water)], bound=[BoundPool(:bound)],

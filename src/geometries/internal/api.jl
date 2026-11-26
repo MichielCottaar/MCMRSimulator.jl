@@ -3,7 +3,9 @@
 import StaticArrays: SVector, SMatrix
 import LinearAlgebra: I, norm, ⋅
 import Bessels: besseli0x
-import ....MolecularPoolsConfig: FixedMolecularPools, FixedPool, FixedFreePool
+import ....MolecularPoolsConfig: FixedMolecularPools, FixedPool, FixedFreePool, FixedBoundPool
+import ....Properties: Property, accumulate_volume, is_volume_property, is_surface_property,
+    for_free_pool, for_bound_pool, gap_value
 import ..BoundingBoxes: BoundingBox
 import .InternalBoundingBoxes: InternalBoundingBox
 import .InternalBoundingBoxes
@@ -27,7 +29,7 @@ export FixedGeometry, Intersection, flip, IsInside, collision_normal,
     is_liminal,
     tortuosity_tensor,
     volume, surface,
-    permeability_probability, max_directional_permeability_probability,
+    permeability_probability, max_directional_permeability_probability, stick_probability,
     maximum_relative_diffusivity,
     susceptibility_off_resonance, off_resonance_gradient
 
@@ -323,6 +325,53 @@ function get_value(
     first(Properties.get_value(properties, collision.property_indices, pool))
 end
 
+function (prop::Property{name})(
+    pool::FixedPool,
+    geometry::FixedGeometry,
+    inside::IsInside,
+    collision=nothing;
+    hit_gap=false,
+) where {name}
+    retrieve_surface = !isnothing(collision)
+    if !retrieve_surface && !is_volume_property(prop)
+        throw(ArgumentError(
+            "Cannot retrieve surface property $name without providing a collision",
+        ))
+    end
+    if retrieve_surface && !is_surface_property(prop)
+        throw(ArgumentError(
+            "Cannot retrieve volume property $name when a collision is provided",
+        ))
+    end
+    if retrieve_surface && pool isa FixedFreePool && for_bound_pool(prop) && for_free_pool(prop)
+        throw(ArgumentError(
+            "Bound-state surface MRI properties cannot be queried with a free-pool collision",
+        ))
+    end
+    if hit_gap
+        is_surface_property(prop) || throw(ArgumentError(
+            "Cannot retrieve volume property $name for a gap",
+        ))
+        return gap_value(prop, pool)
+    end
+
+    base = prop(pool)
+    accumulator = accumulate_volume(prop)
+    volume_name = name === :diffusivity ? :relative_diffusivity : name
+    after_volume = isnothing(accumulator) ? base : accumulator(
+        base,
+        accumulate_value(
+            accumulator, getproperty(geometry.volume, volume_name), geometry, inside, pool,
+        ),
+    )
+    retrieve_surface || return after_volume
+
+    surface_value = get_value(getproperty(geometry.surface, name), collision, pool)
+    isnothing(accumulator) ? surface_value : accumulator(after_volume, surface_value)
+end
+
+(::Property{:diffusivity})(::FixedBoundPool, ::FixedGeometry, ::IsInside, collision=nothing; hit_gap=false) = 0.
+
 Base.length(inside::IsInside) = length(inside.inside_of)
 
 
@@ -480,6 +529,30 @@ function stick_rate_coefficient(surface_density, dwell_time, diffusivity, volume
 
     surface_density * sqrt(π) /
         (2 * dwell_time * volume_density * sqrt(diffusivity))
+end
+
+"""
+    stick_probability(surface_density, dwell_time, diffusivity, timestep[, volume_density=1.])
+
+Compute the probability of sticking during a timestep from the surface density,
+dwell time, local free-pool diffusivity, and local volume density.
+"""
+function stick_probability(
+    surface_density::Number,
+    dwell_time::Number,
+    diffusivity::Number,
+    timestep::Number,
+    volume_density::Number=1.,
+)
+    coefficient = stick_rate_coefficient(
+        surface_density, dwell_time, diffusivity, volume_density,
+    )
+    probability = -expm1(-coefficient * sqrt(timestep))
+    probability > 1 && throw(ArgumentError(
+        "Magnetisation-transfer sticking probability exceeds 1; " *
+        "the timestep is too large to model magnetisation transfer accurately.",
+    ))
+    probability
 end
 
 """Return the largest timestep permitted by local-pool surface-sticking constraints."""
