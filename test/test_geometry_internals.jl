@@ -1744,16 +1744,16 @@ end
         true,
     )
     @test mr.permeability(
-        free_property_pool, property_geometry, property_inside, gap_intersection; hit_gap=true,
+        free_property_pool, property_geometry, property_inside, gap_intersection,
     ) == Inf
     @test mr.surface_relaxivity(
-        free_property_pool, property_geometry, property_inside, gap_intersection; hit_gap=true,
+        free_property_pool, property_geometry, property_inside, gap_intersection,
     ) == 0.0
     @test mr.surface_density(
-        bound_property_pool, property_geometry, property_inside, gap_intersection; hit_gap=true,
+        bound_property_pool, property_geometry, property_inside, gap_intersection,
     ) == 0.0
     @test mr.dwell_time_from_free(
-        free_property_pool, property_geometry, property_inside, gap_intersection; hit_gap=true,
+        free_property_pool, property_geometry, property_inside, gap_intersection,
     ) == zero(SVector{1, Float64})
     mri_geometry = mr.fix(mr.Spheres(
         radius=[1.0, 2.0],

@@ -340,8 +340,7 @@ function (prop::Property{name})(
     pool::FixedPool,
     geometry::FixedGeometry,
     inside::IsInside,
-    collision=nothing;
-    hit_gap=false,
+    collision=nothing,
 ) where {name}
     retrieve_surface = !isnothing(collision)
     if !retrieve_surface && !is_volume_property(prop)
@@ -359,7 +358,7 @@ function (prop::Property{name})(
             "Bound-state surface MRI properties cannot be queried with a free-pool collision",
         ))
     end
-    if hit_gap
+    if retrieve_surface && collision.hit_gap
         is_surface_property(prop) || throw(ArgumentError(
             "Cannot retrieve volume property $name for a gap",
         ))
@@ -381,7 +380,7 @@ function (prop::Property{name})(
     isnothing(accumulator) ? surface_value : accumulator(after_volume, surface_value)
 end
 
-(::Property{:diffusivity})(::FixedBoundPool, ::FixedGeometry, ::IsInside, collision=nothing; hit_gap=false) = 0.
+(::Property{:diffusivity})(::FixedBoundPool, ::FixedGeometry, ::IsInside, collision=nothing) = 0.
 
 Base.length(inside::IsInside) = length(inside.inside_of)
 

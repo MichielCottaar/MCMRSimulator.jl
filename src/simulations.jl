@@ -320,8 +320,7 @@ function (prop::Property{name})(simulation::Simulation, spin::Spin) where {name}
         isinside_fixed(simulation.geometry, spin.position, previous) :
         IsInside(spin.isinside, spin.property_indices)
     collision = stuck(spin) ? previous : nothing
-    hit_gap = !isnothing(collision) && collision.hit_gap
-    prop(spin.pool, simulation.geometry, inside, collision; hit_gap)
+    prop(spin.pool, simulation.geometry, inside, collision)
 end
 
 function (prop::Property{name})(simulation::Simulation, position::AbstractVector{<:Real}) where {name}

@@ -790,18 +790,14 @@ end
 function _process_collision!(spin, pool::P, inside::I, reflection::R, collision::C,
     simulation, timestep, new_pos, ratio, diffusivity, fraction, distance
 ) where {P<:FixedFreePool, I, R, C<:Intersection}
-    relaxation = surface_relaxivity(
-        pool, simulation.geometry, inside, collision; hit_gap=collision.hit_gap,
-    )
+    relaxation = surface_relaxivity(pool, simulation.geometry, inside, collision)
     if !iszero(relaxation)
         attenuation = exp(-sqrt(timestep) * relaxation)
         for orientation in spin.orientations
             orientation.transverse *= attenuation
         end
     end
-    surface_permeability = permeability(
-        pool, simulation.geometry, inside, collision; hit_gap=collision.hit_gap,
-    )
+    surface_permeability = permeability(pool, simulation.geometry, inside, collision)
     probability = permeability_probability(
         simulation.geometry, collision, inside, timestep, pool, surface_permeability,
     )
@@ -820,11 +816,9 @@ function _adsorbed_pool(pool::P, inside::I, collision::C, simulation, timestep, 
 ) where {P<:FixedFreePool, I, C<:Intersection}
     isempty(simulation.geometry.molecular_pools.bound) && return nothing
     bound_pool = first(simulation.geometry.molecular_pools.bound)
-    density = surface_density(
-        bound_pool, simulation.geometry, inside, collision; hit_gap=collision.hit_gap,
-    )
+    density = surface_density(bound_pool, simulation.geometry, inside, collision)
     if !iszero(density) && rand() < stick_probability(density,
-        first(dwell_time_from_free(pool, simulation.geometry, inside, collision; hit_gap=collision.hit_gap)),
+        first(dwell_time_from_free(pool, simulation.geometry, inside, collision)),
         diffusivity, timestep, volume_density(pool, simulation.geometry, inside))
         return bound_pool
     end

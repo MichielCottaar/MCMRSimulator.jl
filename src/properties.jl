@@ -17,11 +17,11 @@ Returns the default value of the property for the given pool.
 Returns the property value for the volumes containing the spin, combined with
 the pool's default value according to the property's accumulation rule.
 
-    {property}(fixed_pool, fixed_geometry, isinside, collision; hit_gap=false)
+    {property}(fixed_pool, fixed_geometry, isinside, collision)
 
 Returns the property value for the spin at the surface represented by
 `collision`. Properties that accumulate across volumes include those volume
-contributions as well. Set `hit_gap=true` when the collision is with a gap.
+contributions as well. Gap behavior is inferred from `collision.hit_gap`.
 
     {property}(simulation, spin)
 

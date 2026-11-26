@@ -2,7 +2,7 @@
     free_pool(geometry) = only(geometry.molecular_pools.free)
     function permeability_probability(geometry, collision, inside, timestep, pool)
         rate = mr.permeability(
-            pool, geometry, inside, collision; hit_gap=collision.hit_gap,
+            pool, geometry, inside, collision,
         )
         mr.Geometries.Internal.permeability_probability(
             geometry, collision, inside, timestep, pool, rate,
