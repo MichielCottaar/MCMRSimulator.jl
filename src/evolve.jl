@@ -15,7 +15,7 @@ import ..Spins: @spin_rng, Spin, Snapshot, stuck, SpinOrientationSum, get_sequen
 import ..Simulations: Simulation, _to_snapshot, spin_type
 import ..Relax: relax!
 import ..Properties: stick_probability, diffusivity, volume_density, surface_density,
-    dwell_time_free, dwell_time_bound, surface_relaxivity, permeability
+    dwell_time_from_free, dwell_time_from_bound, surface_relaxivity, permeability
 import ..Subsets: Subset, get_subset
 import ..Reflections: Reflection, possible_reflection_types, previous_hit, direction
 import ..MolecularPoolsConfig: FixedPool, FixedFreePool, FixedBoundPool
@@ -715,7 +715,7 @@ function _advance_bound!(spin, pool::P, reflection::R, simulation, parts, B0s,
                          fraction, budget, history) where {P<:FixedBoundPool, R<:Reflection}
     budget <= 0 && return _exhaust_step!(spin)
     inside = IsInside(spin.isinside, spin.property_indices)
-    residence = -log(rand()) * first(dwell_time_bound(
+    residence = -log(rand()) * first(dwell_time_from_bound(
         pool, simulation.geometry, inside, previous_hit(reflection),
     )) / parts.duration
     relax!(spin, pool, reflection.inside, simulation, parts, fraction,
@@ -823,7 +823,7 @@ function _adsorbed_pool(pool::P, inside::I, collision::C, simulation, timestep, 
         bound_pool, simulation.geometry, inside, collision; hit_gap=collision.hit_gap,
     )
     if !iszero(density) && rand() < stick_probability(density,
-        first(dwell_time_free(pool, simulation.geometry, inside, collision; hit_gap=collision.hit_gap)),
+        first(dwell_time_from_free(pool, simulation.geometry, inside, collision; hit_gap=collision.hit_gap)),
         diffusivity, timestep, volume_density(pool, simulation.geometry, inside))
         return bound_pool
     end

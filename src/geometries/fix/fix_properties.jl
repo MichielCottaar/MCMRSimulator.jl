@@ -12,9 +12,9 @@ const _volume_factor_fields = (:relative_diffusivity, :volume_density)
 const _volume_fields = (:R1, :R2, :off_resonance, _volume_factor_fields..., :free_exchange)
 _volume_default(field::Symbol) = field in _volume_factor_fields ? 1. : 0.
 const _surface_fields = (
-    :R1, :R2, :off_resonance, :permeability, :surface_relaxation,
+    :R1, :R2, :off_resonance, :permeability, :surface_relaxivity,
     :dwell_time, :dwell_time_from_free, :dwell_time_from_bound,
-    :density, :bound_exchange,
+    :surface_density, :bound_exchange,
 )
 const _surface_fields_with_geometry_id = (_surface_fields..., :geometry_id)
 
@@ -31,8 +31,7 @@ end
 
 function _property_values(group, field_name::Symbol, category::Symbol, default::Float64;
                           pool=nothing, pool_pair=nothing)
-    user_field_name = field_name === :surface_relaxation ? :relaxation : field_name
-    field_value = getproperty(group, Symbol(user_field_name, "_", category))
+    field_value = getproperty(group, Symbol(field_name, "_", category))
 
     value = if !isnothing(pool_pair)
         value_for_pool(field_value, pool_pair)
@@ -41,7 +40,7 @@ function _property_values(group, field_name::Symbol, category::Symbol, default::
     else
         field_value.value
     end
-    validate_volume_factor(user_field_name, value)
+    validate_volume_factor(field_name, value)
 
     if isglobal(field_value, value)
         value = isnothing(value) ? default : value
@@ -58,7 +57,7 @@ function _property_values(group, field_name::Symbol, category::Symbol, default::
         end
         Float64(isnothing(resolved) ? default : resolved)
     end
-    validate_volume_factor(user_field_name, values)
+    validate_volume_factor(field_name, values)
     values
 end
 
@@ -126,9 +125,9 @@ function _pool_family(field_name::Symbol, category::Symbol)
     if category in (:inside, :inner_volume, :outer_volume)
         return field_name in (:R1, :R2, :off_resonance) ? :both : :free
     end
-    field_name in (:R1, :R2, :off_resonance, :density, :bound_exchange,
+    field_name in (:R1, :R2, :off_resonance, :surface_density, :bound_exchange,
                    :dwell_time_from_bound) && return :bound
-    field_name in (:permeability, :surface_relaxation,
+    field_name in (:permeability, :surface_relaxivity,
                    :free_exchange, :dwell_time_from_free) && return :free
     nothing
 end
@@ -179,8 +178,8 @@ function _pair_property_tree(group, field_name::Symbol, category::Symbol, source
             else
                 pair_default = if field_name === :dwell_time
                     source isa FixedFreePool ?
-                        source.dwell_time_free[pool_index(destination)] :
-                        source.dwell_time_bound[pool_index(destination)]
+                    source.dwell_time_from_free[pool_index(destination)] :
+                    source.dwell_time_from_bound[pool_index(destination)]
                 elseif field_name === :bound_exchange
                     source.bound_exchange[pool_index(destination)]
                 else
@@ -205,7 +204,7 @@ function _validate_pool_reference(field_value, key, pools::FixedMolecularPools)
     bound_names = Set(pool.name for pool in pools.bound)
     field_name = field_value.field.name
     category = field_value.category
-    volume_category = !isnothing(category) && occursin("volume", String(category)) || category === :inside
+    volume_category = !isnothing(category) && category.scope === :volume
 
     valid = if field_name === :free_exchange
         key isa Tuple && length(key) == 2 && all(in(free_names), key)
@@ -220,11 +219,11 @@ function _validate_pool_reference(field_value, key, pools::FixedMolecularPools)
     elseif field_name in (:relative_diffusivity, :volume_density) ||
            (field_value.field.per_volume && !field_value.field.per_surface) || volume_category
         key isa Symbol && key in free_names
-    elseif field_name === :density
+    elseif field_name === :surface_density
         key isa Symbol && key in bound_names
     elseif field_name === :permeability
         key isa Symbol && key in free_names
-    elseif field_name === :relaxation
+    elseif field_name === :surface_relaxivity
         key isa Symbol && key in free_names
     else
         key isa Symbol && (key in free_names || key in bound_names)
@@ -277,17 +276,17 @@ function _surface_properties(
     geometry_ids=_source_geometry_ids(group),
     permeability=0.,
     dwell_time=0.,
-    surface_relaxation=0.,
-    density=nothing,
+    surface_relaxivity=0.,
+    surface_density=nothing,
 )
     defaults = (
         R1 = 0., R2 = 0., off_resonance = 0.,
         permeability = Float64(permeability),
         dwell_time = Float64(dwell_time),
-        surface_relaxation = Float64(surface_relaxation),
+        surface_relaxivity = Float64(surface_relaxivity),
     )
 
-    free_fields = (:permeability, :surface_relaxation)
+    free_fields = (:permeability, :surface_relaxivity)
     free_values = map(free_fields) do field_name
         _pool_tree(
             pools.free,
@@ -298,21 +297,21 @@ function _surface_properties(
             () -> _property_node(group, field_name, category, getproperty(defaults, field_name), indices),
         )
     end
-    bound_fields = (:R1, :R2, :off_resonance, :density)
+    bound_fields = (:R1, :R2, :off_resonance, :surface_density)
     base_bound_fields = bound_fields
     bound_values = map(zip(bound_fields, base_bound_fields)) do (field_name, base_field)
         _pool_tree(
             pools.bound,
             pool -> _property_node(
                 group, base_field, category,
-                base_field === :density ?
-                    (isnothing(pool.density) ? (isnothing(density) ? 0. : Float64(density)) : pool.density) :
+                 base_field === :surface_density ?
+                    (isnothing(pool.surface_density) ? (isnothing(surface_density) ? 0. : Float64(surface_density)) : pool.surface_density) :
                     getproperty(defaults, base_field),
                 indices; pool,
             ),
             () -> _property_node(
                 group, base_field, category,
-                base_field === :density ? (isnothing(density) ? 0. : Float64(density)) :
+                base_field === :surface_density ? (isnothing(surface_density) ? 0. : Float64(surface_density)) :
                     getproperty(defaults, base_field),
                 indices,
             ),
@@ -355,8 +354,8 @@ function _zero_surface(
     pools::FixedMolecularPools;
     permeability=0.,
     dwell_time=0.,
-    surface_relaxation=0.,
-    density=nothing,
+    surface_relaxivity=0.,
+    surface_density=nothing,
     )
     (
         R1 = GeometryLeafProperties(0.0),
@@ -367,20 +366,38 @@ function _zero_surface(
             pool -> GeometryLeafProperties(pool.permeability),
             () -> GeometryLeafProperties(Float64(permeability)),
         ),
-        surface_relaxation = _pool_tree(
+        surface_relaxivity = _pool_tree(
             pools.free,
             pool -> GeometryLeafProperties(pool.surface_relaxivity),
-            () -> GeometryLeafProperties(Float64(surface_relaxation)),
+            () -> GeometryLeafProperties(Float64(surface_relaxivity)),
         ),
         dwell_time = GeometryLeafProperties(Float64(dwell_time)),
-        dwell_time_from_free = GeometryLeafProperties(SVector{length(pools.bound), Float64}(ntuple(_ -> Float64(dwell_time), length(pools.bound)))),
-        dwell_time_from_bound = GeometryLeafProperties(SVector{length(pools.free), Float64}(ntuple(_ -> Float64(dwell_time), length(pools.free)))),
-        density = _pool_tree(pools.bound,
-            pool -> GeometryLeafProperties(
-                isnothing(pool.density) ? (isnothing(density) ? 0. : Float64(density)) : pool.density,
-            ),
-            () -> GeometryLeafProperties(isnothing(density) ? 0. : Float64(density))),
-        bound_exchange = GeometryLeafProperties(SVector{length(pools.bound), Float64}(ntuple(_ -> 0., length(pools.bound)))),
+        dwell_time_from_free = _pool_tree(
+            pools.free,
+            pool -> GeometryLeafProperties(pool.dwell_time_from_free),
+            () -> GeometryLeafProperties(SVector{length(pools.bound), Float64}(
+                ntuple(_ -> Float64(dwell_time), length(pools.bound)),
+            )),
+        ),
+        dwell_time_from_bound = _pool_tree(
+            pools.bound,
+            pool -> GeometryLeafProperties(pool.dwell_time_from_bound),
+            () -> GeometryLeafProperties(SVector{length(pools.free), Float64}(
+                ntuple(_ -> Float64(dwell_time), length(pools.free)),
+            )),
+        ),
+        surface_density = _pool_tree(
+            pools.bound,
+            pool -> GeometryLeafProperties(pool.surface_density),
+            () -> GeometryLeafProperties(isnothing(surface_density) ? 0. : Float64(surface_density)),
+        ),
+        bound_exchange = _pool_tree(
+            pools.bound,
+            pool -> GeometryLeafProperties(pool.bound_exchange),
+            () -> GeometryLeafProperties(SVector{length(pools.bound), Float64}(
+                ntuple(_ -> 0., length(pools.bound)),
+            )),
+        ),
     )
 end
 
@@ -390,8 +407,8 @@ function fix_properties(
     geometry_ids=_source_geometry_ids(group),
     permeability=0.,
     dwell_time=0.,
-    surface_relaxation=0.,
-    density=nothing,
+    surface_relaxivity=0.,
+    surface_density=nothing,
 )
     validate_pool_references(group, molecular_pools)
     (
@@ -403,8 +420,8 @@ function fix_properties(
             geometry_ids,
             permeability,
             dwell_time,
-            surface_relaxation,
-            density,
+            surface_relaxivity,
+            surface_density,
         ),
     )
 end
@@ -415,8 +432,8 @@ function fix_properties(
     geometry_ids=_source_geometry_ids(group),
     permeability=0.,
     dwell_time=0.,
-    surface_relaxation=0.,
-    density=nothing,
+    surface_relaxivity=0.,
+    surface_density=nothing,
 )
     validate_pool_references(group, molecular_pools)
     triangle_components = components(group)
@@ -429,8 +446,8 @@ function fix_properties(
             geometry_ids,
             permeability,
             dwell_time,
-            surface_relaxation,
-            density,
+            surface_relaxivity,
+            surface_density,
         )
         for component in unique(triangle_components)
     ]
@@ -453,8 +470,8 @@ function fix_properties(
     geometry_ids=_source_geometry_ids(group),
     permeability=0.,
     dwell_time=0.,
-    surface_relaxation=0.,
-    density=nothing,
+    surface_relaxivity=0.,
+    surface_density=nothing,
 )
     validate_pool_references(group, molecular_pools)
     use_spherical_endpoint = isglobal(group.use_spherical_endpoint) ?
@@ -470,12 +487,12 @@ function fix_properties(
     endpoint_surface = _surface_properties(
         group, :surface, molecular_pools, endpoint_indices;
         geometry_ids,
-        permeability, dwell_time, surface_relaxation, density,
+        permeability, dwell_time, surface_relaxivity, surface_density,
     )
     cylinder_surface = _surface_properties(
         group, :surface, molecular_pools, cylinder_indices;
         geometry_ids,
-        permeability, dwell_time, surface_relaxation, density,
+        permeability, dwell_time, surface_relaxivity, surface_density,
     )
     volume = NamedTuple{_volume_fields}(Tuple(
         any(use_spherical_endpoint) ?
@@ -498,8 +515,8 @@ function fix_properties(
     geometry_ids=_source_geometry_ids(group),
     permeability=0.,
     dwell_time=0.,
-    surface_relaxation=0.,
-    density=nothing,
+    surface_relaxivity=0.,
+    surface_density=nothing,
 )
     validate_pool_references(group, molecular_pools)
     (
@@ -511,8 +528,8 @@ function fix_properties(
             geometry_ids,
             permeability,
             dwell_time,
-            surface_relaxation,
-            density,
+            surface_relaxivity,
+            surface_density,
         ),
     )
 end
@@ -577,8 +594,8 @@ function fix_properties(
     geometry_ids=_source_geometry_ids(group),
     permeability=0.,
     dwell_time=0.,
-    surface_relaxation=0.,
-    density=nothing,
+    surface_relaxivity=0.,
+    surface_density=nothing,
 )
     validate_pool_references(group, molecular_pools)
     inner_volume = NamedTuple{_volume_fields}(
@@ -594,8 +611,8 @@ function fix_properties(
         geometry_ids,
         permeability,
         dwell_time,
-        surface_relaxation,
-        density,
+        surface_relaxivity,
+        surface_density,
     )
     outer_surface = _surface_properties(
         group,
@@ -604,8 +621,8 @@ function fix_properties(
         geometry_ids,
         permeability,
         dwell_time,
-        surface_relaxation,
-        density,
+        surface_relaxivity,
+        surface_density,
     )
 
     volume = inner_volume

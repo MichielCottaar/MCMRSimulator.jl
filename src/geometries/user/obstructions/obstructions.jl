@@ -36,7 +36,7 @@ for obstruction_type in (
             Field{Float64}(:lorentz_radius, "Only compute field explicitly for cylinders with this Lorentz radius.", 5.),
         ]),
     ObstructionType(
-        :Annulus; plural=:Annuli, ndim=2, surfaces=[:inner_surface, :outer_surface], volumes=[:inner_volume, :outer_volume], fields=[
+        :Annulus; plural=:Annuli, ndim=2, surfaces=[:inner, :outer], volumes=[:inner, :outer], fields=[
             Field{Float64}(:inner, "Radius of the inner cylinder.", required=true), 
             Field{Float64}(:outer, "Radius of the outer cylinder.", required=true), 
             Field{Bool}(:myelin, "Whether the annulus is myelinated.", false, required=true), 

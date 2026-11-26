@@ -1643,16 +1643,16 @@ end
     fixed = mr.fix([
         mr.Walls(position=0.0, permeability_surface=Inf, surface_density=0.0, dwell_time_surface=2.0),
         mr.Walls(position=1.0, permeability_surface=3.0, surface_density=2.0, dwell_time_surface=4.0),
-    ]; diffusivity=1.0, surface_relaxation=5.0)
+    ]; diffusivity=1.0, surface_relaxivity=5.0)
     @test GI.max_permeability_non_inf(fixed) == 3.0
-    @test GI.max_surface_relaxation(fixed) == 5.0
+    @test GI.max_surface_relaxivity(fixed) == 5.0
     @test GI.min_dwell_time(fixed) == 4.0
     @test GI.max_timestep_sticking(fixed, 1.0, 0.1) ≈
         0.1 * log(exp(-sqrt(π) * 2.0 / 4.0 / 2))^(-2)
 
     local_pool = mr.fix(
         mr.Spheres(radius=1., volume_density=0.5, relative_diffusivity=0.25);
-        diffusivity=2., density=2., dwell_time=4.,
+        diffusivity=2., surface_density=2., dwell_time=4.,
     )
     external_coefficient = 2 * sqrt(π) / (2 * 4 * sqrt(2.))
     local_coefficient = external_coefficient / (0.5 * sqrt(0.25))
@@ -1661,18 +1661,18 @@ end
 
     zero_density_pool = mr.fix(
         mr.Spheres(radius=1., volume_density=0.);
-        diffusivity=1., density=1., dwell_time=2.,
+        diffusivity=1., surface_density=1., dwell_time=2.,
     )
     @test_throws ArgumentError GI.max_timestep_sticking(zero_density_pool, 1.0, 0.1)
     zero_diffusivity_pool = mr.fix(
         mr.Spheres(radius=1., relative_diffusivity=0.);
-        diffusivity=1., density=1., dwell_time=2.,
+        diffusivity=1., surface_density=1., dwell_time=2.,
     )
     @test_throws ArgumentError GI.max_timestep_sticking(zero_diffusivity_pool, 1.0, 0.1)
 
     empty_fixed = mr.fix([])
     @test GI.max_permeability_non_inf(empty_fixed) == 0.0
-    @test GI.max_surface_relaxation(empty_fixed) == 0.0
+    @test GI.max_surface_relaxivity(empty_fixed) == 0.0
     @test GI.min_dwell_time(empty_fixed) == Inf
     @test GI.max_timestep_sticking(empty_fixed, 1.0, 0.1) == Inf
     @test empty_fixed.volume.R1.value == 0.0
@@ -1680,21 +1680,21 @@ end
     @test empty_fixed.volume.off_resonance.value == 0.0
     @test empty_fixed.surface.permeability.value == 0.0
     @test empty_fixed.surface.dwell_time.value == 0.0
-    @test empty_fixed.surface.surface_relaxation.value == 0.0
-    @test empty_fixed.surface.density.value == 0.0
-    configured_empty = mr.fix([]; permeability=1.0, dwell_time=2.0, surface_relaxation=3.0, density=4.0)
+    @test empty_fixed.surface.surface_relaxivity.value == 0.0
+    @test empty_fixed.surface.surface_density.value == 0.0
+    configured_empty = mr.fix([]; permeability=1.0, dwell_time=2.0, surface_relaxivity=3.0, surface_density=4.0)
     @test configured_empty.surface.permeability.value == 1.0
     @test configured_empty.surface.dwell_time.value == 2.0
-    @test configured_empty.surface.surface_relaxation.value == 3.0
-    @test configured_empty.surface.density.value == 4.0
+    @test configured_empty.surface.surface_relaxivity.value == 3.0
+    @test configured_empty.surface.surface_density.value == 4.0
 
     property_geometry = mr.fix(
         mr.Spheres(
             radius=[1.0, 2.0],
             permeability_surface=[3.0, 4.0],
-            density_surface=[5.0, 6.0],
+            surface_density=[5.0, 6.0],
             dwell_time_surface=[7.0, 8.0],
-            relaxation_surface=[9.0, 10.0],
+            surface_relaxivity=[9.0, 10.0],
         ),
     )
     property_intersection = GI.Intersection(
@@ -1717,7 +1717,7 @@ end
     @test mr.surface_density(
         bound_property_pool, property_geometry, property_inside, property_intersection,
     ) == 6.0
-    @test mr.dwell_time_free(
+    @test mr.dwell_time_from_free(
         free_property_pool, property_geometry, property_inside, property_intersection,
     ) == SVector(8.0)
     gap_intersection = GI.Intersection(
@@ -1737,7 +1737,7 @@ end
     @test mr.surface_density(
         bound_property_pool, property_geometry, property_inside, gap_intersection; hit_gap=true,
     ) == 0.0
-    @test mr.dwell_time_free(
+    @test mr.dwell_time_from_free(
         free_property_pool, property_geometry, property_inside, gap_intersection; hit_gap=true,
     ) == zero(SVector{1, Float64})
     mri_geometry = mr.fix(mr.Spheres(
@@ -2796,8 +2796,8 @@ end
         annulus = mr.Geometries.fix(mr.Annuli(
             inner=0.5,
             outer=1.,
-            inner_surface_density=1.,
-            outer_surface_density=1.,
+            surface_density_inner=1.,
+            surface_density_outer=1.,
         ))
         annulus_samples = filter(
             sample -> !isnothing(sample.reflection),

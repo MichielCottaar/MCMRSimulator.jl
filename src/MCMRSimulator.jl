@@ -97,10 +97,10 @@ export BoundingBox, BoundingBoxNotSupported
 @compat public FixedGeometry, volume, surface, inverse_mean_free_path
 
 import .Properties: Property, R1, R2, off_resonance, diffusivity, volume_density,
-    surface_density, dwell_time_free, dwell_time_bound, free_exchange, bound_exchange,
+    surface_density, dwell_time_from_free, dwell_time_from_bound, free_exchange, bound_exchange,
     permeability, surface_relaxivity
 export Property, R1, R2, off_resonance, diffusivity, volume_density,
-    surface_density, dwell_time_free, dwell_time_bound, free_exchange, bound_exchange,
+    surface_density, dwell_time_from_free, dwell_time_from_bound, free_exchange, bound_exchange,
     permeability, surface_relaxivity
 
 import .MolecularPoolsConfig: FreePool, BoundPool, MolecularPools, FixedPool, FixedFreePool,

@@ -59,7 +59,7 @@ end
         @test minimum(limited_dim) ≈ -7
     end
     @testset "Particles on two annuli" begin
-        geometry = mr.Annuli(inner=0.4, outer=0.6, position=[[0, 0], [1, 1]], inner_surface_density=1, outer_surface_density=2, inner_surface_dwell_time=1, outer_surface_dwell_time=1)
+        geometry = mr.Annuli(inner=0.4, outer=0.6, position=[[0, 0], [1, 1]], surface_density_inner=1, surface_density_outer=2, dwell_time_inner=1, dwell_time_outer=1)
         s = mr.Simulation([], geometry=geometry, diffusivity=1.)
         all_spins = mr.Snapshot(nspins, s, 2)
         stuck_spins = filter(mr.stuck, all_spins)
@@ -141,7 +141,7 @@ end
 
         function test_MT_walls(wall_dist, diffusivity; nspins=100000, transfer=0.5)
             Random.seed!(1234)
-            geometry = mr.Walls(surface_relaxation=-log(1-transfer))
+            geometry = mr.Walls(surface_relaxivity=-log(1-transfer))
             spins = [mr.Spin(position=Random.rand(3) .* wall_dist) for _ in 1:nspins]
             sequence = mr.read_pulseq(joinpath(@__DIR__, "pulseq", "gradient_echo_TE_100000.seq"))
             simulation = mr.Simulation(sequence, geometry=geometry, diffusivity=diffusivity, timestep=1.)
@@ -156,7 +156,7 @@ end
     end
     @testset "Test that surface relaxation does not depend on timestep" begin
         Random.seed!(1234)
-        geometry = mr.Walls(repeats=1, surface_relaxation=0.1)
+        geometry = mr.Walls(repeats=1, surface_relaxivity=0.1)
         sequence = mr.read_pulseq(joinpath(@__DIR__, "pulseq", "gradient_echo_TE_100000.seq"))
 
         reference = nothing

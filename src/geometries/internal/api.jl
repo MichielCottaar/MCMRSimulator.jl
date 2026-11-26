@@ -22,7 +22,7 @@ export FixedGeometry, Intersection, flip, IsInside, collision_normal,
     inside_cache_type, IgnoreOverlapping, detect_intersection, random_surface_positions, volume_sampling, inside_sampling, inside_sampling_per_obstruction, projected_surface_area, inverse_mean_free_path, geometry_mesh, distance_to_surface,
     ray_grid_intersections,
     size_scale, SizeScaleOverride, max_timestep_sticking, max_permeability_non_inf,
-    max_surface_relaxation, min_dwell_time,
+    max_surface_relaxivity, min_dwell_time,
     bound_intersection_type,
     is_liminal,
     tortuosity_tensor,
@@ -85,7 +85,7 @@ function _first_free_pool(geometry::FixedGeometry)
 end
 
 _local_volume_density(geometry::FixedGeometry, inside, pool::FixedFreePool) =
-    pool.density * accumulate_value(
+    pool.volume_density * accumulate_value(
         (*), geometry.volume.volume_density, geometry, inside, pool,
     )
 
@@ -101,7 +101,7 @@ function volume_sampling(
     ; no_deproject=false,
 )
     pool = _first_free_pool(fixed_geometry)
-    pool_density = isnothing(pool.density) ? 1. : pool.density
+    pool_density = pool.volume_density
     density_properties = fixed_geometry.volume.volume_density
     if isone(pool_density) && all(==(1.), all_property_values(density_properties))
         return volume_sampling(
@@ -139,7 +139,7 @@ function inside_sampling(geometry::FixedGeometry, density::Number; kwargs...)
     pool = _first_free_pool(geometry)
     density_properties = geometry.volume.volume_density
     density_at_inside = inside -> _local_volume_density(geometry, IsInside(inside), pool)
-    pool_density = isnothing(pool.density) ? 1. : pool.density
+    pool_density = pool.volume_density
     initial_density_scale = max(
         1., pool_density * maximum(all_property_values(density_properties); init=1.),
     )
@@ -159,7 +159,7 @@ Base.length(geometry::FixedGeometry) =
 function bound_intersection_type(geometry::FixedGeometry)
     indices_type = bound_intersection_type(
         geometry.geometry,
-        geometry.surface.density,
+        geometry.surface.surface_density,
     )
     indices_type === Union{} && return Union{}
 
@@ -369,7 +369,7 @@ function random_surface_positions(
 )
     all_positions, all_indices = random_surface_positions(
         fixed_geometry.geometry,
-        fixed_geometry.surface.density,
+        fixed_geometry.surface.surface_density,
         bounding_box,
         volume_density;
          include_gap, kwargs...,
@@ -486,14 +486,14 @@ end
 function max_timestep_sticking(geometry::FixedGeometry, diffusivity::Number, scaling)
     max_coefficient = 0.
     surface_properties = all_property_values(
-        geometry.surface.density, geometry.surface.dwell_time,
+        geometry.surface.surface_density, geometry.surface.dwell_time,
     )
     volume_properties = all_property_values(
         geometry.volume.volume_density, geometry.volume.relative_diffusivity,
     )
     for pool in geometry.molecular_pools.free
         pool_diffusivity = isnothing(pool.diffusivity) ? diffusivity : pool.diffusivity
-        pool_density = isnothing(pool.density) ? 1. : pool.density
+        pool_density = pool.volume_density
         for (density, dwell) in surface_properties, (volume_density, relative_diffusivity) in volume_properties
             # Check both the reference-water state and the pool-specific local state.
             max_coefficient = max(
@@ -519,8 +519,8 @@ function max_permeability_non_inf(geometry::FixedGeometry)
 end
 
 """Return the largest surface-relaxation value in `geometry`."""
-function max_surface_relaxation(geometry::FixedGeometry)
-    maximum(all_property_values(geometry.surface.surface_relaxation); init=0.)
+function max_surface_relaxivity(geometry::FixedGeometry)
+    maximum(all_property_values(geometry.surface.surface_relaxivity); init=0.)
 end
 
 """Return the smallest dwell time in `geometry` when a bound pool exists."""
@@ -528,7 +528,7 @@ function min_dwell_time(geometry::FixedGeometry)
     dwell_times = (
         dwell
         for (density, dwell) in all_property_values(
-            geometry.surface.density,
+            geometry.surface.surface_density,
             geometry.surface.dwell_time,
         )
         if !iszero(density)

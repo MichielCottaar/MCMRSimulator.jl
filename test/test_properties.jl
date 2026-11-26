@@ -78,8 +78,8 @@ volume_density(geometry, state, pool) =
             end
 
             @testset "Annulus corrections" begin
-                inner_field = Symbol(field, :_inner_volume)
-                outer_field = Symbol(field, :_outer_volume)
+                inner_field = Symbol(field, :_inner)
+                outer_field = Symbol(field, :_outer)
                 shell = SVector(0.75, 0., 0.)
                 for (inner, outer) in ((0.2, 0.5), (2., 0.5), (0., 0.5), (0., 0.))
                     geometry = mr.Annuli(; inner=0.5, outer=1., inner_field => inner, outer_field => outer)
@@ -117,6 +117,27 @@ volume_density(geometry, state, pool) =
         @test legacy.volume_density.value == 1.
     end
 
+    @testset "Annulus property names avoid duplicate scope words" begin
+        annulus = mr.Annuli(
+            inner=0.5,
+            outer=1.,
+            R1_inner_volume=0.1,
+            R1_inner_surface=0.2,
+            surface_density_inner=3.,
+            surface_density_outer=4.,
+        )
+        keys = propertynames(annulus)
+        @test :surface_density_inner in keys
+        @test :surface_density_outer in keys
+        @test !(:surface_density_inner_surface in keys)
+        @test :R1_inner_volume in keys
+        @test :R1_inner_surface in keys
+        @test annulus.surface_density_inner.value == 3.
+        @test annulus.surface_density_outer.value == 4.
+        @test annulus.R1_inner_volume.value == 0.1
+        @test annulus.R1_inner_surface.value == 0.2
+    end
+
     @testset "Pool-specific geometry field values" begin
         water = mr.FreePool(:water)
         metabolite = mr.FreePool(:metabolite)
@@ -133,10 +154,10 @@ volume_density(geometry, state, pool) =
         @test_throws ArgumentError geometry.radius[water] = 10.
 
         geometry.relative_diffusivity[water] = 0.4
-        geometry.relaxation[water] = 0.2
+        geometry.surface_relaxivity[water] = 0.2
         @test geometry.relative_diffusivity[water] == 0.4
-        @test geometry.relaxation[water] == 0.2
-        @test_throws ArgumentError geometry.relaxation[(water, metabolite)] = 0.3
+        @test geometry.surface_relaxivity[water] == 0.2
+        @test_throws ArgumentError geometry.surface_relaxivity[(water, metabolite)] = 0.3
 
         geometry.free_exchange[(water, metabolite)] = 2.
         geometry.free_exchange[(metabolite, water)] = 4.
@@ -207,7 +228,7 @@ volume_density(geometry, state, pool) =
         default_pools = mr.MolecularPools()
         @test length(default_pools.bound) == 1
         @test default_pools.bound[1].name == :bound
-        @test default_pools.bound[1].density === nothing
+        @test default_pools.bound[1].surface_density === nothing
         fixed_default_pools = mr.MolecularPoolsConfig.fix_pools(default_pools)
         @test fixed_default_pools.bound[1] isa mr.MolecularPoolsConfig.FixedBoundPool{1}
         @test fixed_default_pools.dwell_time == ((0.,),)
@@ -270,14 +291,14 @@ volume_density(geometry, state, pool) =
         uniform_geometry = mr.fix(mr.Spheres(radius=1.), fixed_pools)
         @test !(uniform_geometry.volume.R1 isa GeometryPoolProperties)
         @test !(uniform_geometry.surface.R1 isa GeometryPoolProperties)
-        @test !(uniform_geometry.surface.surface_relaxation isa GeometryPoolProperties)
+        @test !(uniform_geometry.surface.surface_relaxivity isa GeometryPoolProperties)
 
         legacy_surface_density = mr.fix(
             mr.Spheres(radius=1., surface_density=3.),
             mr.MolecularPools(),
         )
         @test first(mr.Geometries.Internal.Properties.get_value(
-            legacy_surface_density.surface.density, (1,),
+            legacy_surface_density.surface.surface_density, (1,),
             legacy_surface_density.molecular_pools.bound[1],
         )) == 3.
 
@@ -302,8 +323,8 @@ volume_density(geometry, state, pool) =
 
         geometry.R1_surface[membrane] = 4.
         geometry.R1_surface[protein] = 6.
-        geometry.relaxation[water] = 0.2
-        geometry.relaxation[metabolite] = 0.3
+        geometry.surface_relaxivity[water] = 0.2
+        geometry.surface_relaxivity[metabolite] = 0.3
         fixed_geometry = mr.fix(geometry, fixed_pools)
         @test fixed_geometry.surface.R1 isa GeometryPoolProperties
         @test first(mr.Geometries.Internal.Properties.get_value(
@@ -313,7 +334,7 @@ volume_density(geometry, state, pool) =
             fixed_geometry.surface.R1, (), fixed_pools.bound[2],
         )) == 6.
         @test first(mr.Geometries.Internal.Properties.get_value(
-            fixed_geometry.surface.surface_relaxation, (), fixed_pools.free[1],
+            fixed_geometry.surface.surface_relaxivity, (), fixed_pools.free[1],
         )) == 0.2
 
         liminal_first = mr.Spheres(radius=1., relative_diffusivity=1.)
@@ -374,7 +395,7 @@ volume_density(geometry, state, pool) =
         @test_throws ArgumentError mr.fix(invalid_surface_pool, molecular_pools)
 
         invalid_collision_pool = mr.Spheres(radius=1.)
-        invalid_collision_pool.relaxation[membrane] = 1.
+        invalid_collision_pool.surface_relaxivity[membrane] = 1.
         @test_throws ArgumentError mr.fix(invalid_collision_pool, molecular_pools)
     end
 
@@ -433,23 +454,23 @@ volume_density(geometry, state, pool) =
 
     @testset "Pool diffusivity and density fallbacks" begin
         pools = mr.MolecularPoolsConfig.MolecularPools(
-            free=[mr.FreePool(:inherit), mr.FreePool(:specific; diffusivity=2., density=3.)],
+            free=[mr.FreePool(:inherit), mr.FreePool(:specific; diffusivity=2., volume_density=3.)],
             bound=[
                 mr.BoundPool(:bound_inherit),
-                mr.BoundPool(:bound_specific; density=2.),
-                mr.BoundPool(:zero; density=0.),
+                mr.BoundPool(:bound_specific; surface_density=2.),
+                mr.BoundPool(:zero; surface_density=0.),
             ],
         )
         fixed_pools = mr.MolecularPoolsConfig.fix_pools(pools)
         @test fixed_pools.free[1].diffusivity == 3.
         @test fixed_pools.free[2].diffusivity == 2.
-        @test fixed_pools.free[1].density == 1.
-        @test fixed_pools.free[2].density == 3.
-        @test fixed_pools.bound[1].density == 0.
-        @test fixed_pools.bound[2].density == 2.
+        @test fixed_pools.free[1].volume_density == 1.
+        @test fixed_pools.free[2].volume_density == 3.
+        @test fixed_pools.bound[1].surface_density == 0.
+        @test fixed_pools.bound[2].surface_density == 2.
 
         internal = mr.Geometries.Internal
-        geometry = fix(mr.Spheres(radius=1.), pools; density=4.)
+        geometry = fix(mr.Spheres(radius=1.), pools; surface_density=4.)
         intersection = internal.Intersection(
             0.5, (1,), (1,), SVector(1., 0., 0.), false, false,
         )
@@ -457,9 +478,9 @@ volume_density(geometry, state, pool) =
         @test mr.surface_density(geometry.molecular_pools.bound[2], geometry, internal.IsInside(()), intersection) == 2.
         @test mr.surface_density(geometry.molecular_pools.bound[3], geometry, internal.IsInside(()), intersection) == 0.
 
-        geometry_with_density = mr.Spheres(radius=1., density_surface=5.)
-        geometry_with_density.density_surface[mr.BoundPool(:bound_inherit)] = 7.
-        fixed_with_density = fix(geometry_with_density, pools; density=4.)
+        geometry_with_density = mr.Spheres(radius=1., surface_density=5.)
+        geometry_with_density.surface_density[mr.BoundPool(:bound_inherit)] = 7.
+        fixed_with_density = fix(geometry_with_density, pools; surface_density=4.)
         @test mr.surface_density(
             fixed_with_density.molecular_pools.bound[1], fixed_with_density,
             internal.IsInside(()), intersection,

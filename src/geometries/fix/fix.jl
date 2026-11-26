@@ -34,16 +34,16 @@ function _fixed_pools(
     R2=0.,
     off_resonance=0.,
     dwell_time=0.,
-    surface_relaxation=0.,
+    surface_relaxivity=0.,
     permeability=0.,
-    density=nothing,
+    surface_density=nothing,
     kwargs...,
 )
     fix_pools(
         pools;
         diffusivity, R1, R2, off_resonance, dwell_time,
-        surface_relaxivity=surface_relaxation, permeability,
-        surface_density=isnothing(density) ? 0. : density,
+        surface_relaxivity, permeability,
+        surface_density=isnothing(surface_density) ? 0. : surface_density,
     )
 end
 
@@ -56,16 +56,16 @@ function fix(
     off_resonance=0.,
     permeability=0.,
     dwell_time=0.,
-    surface_relaxation=0.,
-    density=nothing,
+    surface_relaxivity=0.,
+    surface_density=nothing,
     debug=false,
 )
     debug isa Bool || throw(ArgumentError("debug must be a Bool"))
     debug && throw(ArgumentError(
         "cannot enable debug for an already fixed geometry; pass the original geometry to fix instead",
     ))
-    (permeability == 0. && dwell_time == 0. && surface_relaxation == 0. &&
-     (isnothing(density) || density == 0.)) ||
+    (permeability == 0. && dwell_time == 0. && surface_relaxivity == 0. &&
+     (isnothing(surface_density) || surface_density == 0.)) ||
         throw(ArgumentError("cannot apply fix keywords to an already fixed geometry"))
     geometry
 end
@@ -148,14 +148,14 @@ function fix(
     off_resonance=0.,
     permeability=0.,
     dwell_time=0.,
-    surface_relaxation=0.,
-    density=nothing,
+    surface_relaxivity=0.,
+    surface_density=nothing,
     debug=false,
 )
     molecular_pools = _fixed_pools(
         molecular_pools;
         diffusivity, R1, R2, off_resonance, permeability, dwell_time,
-        surface_relaxation, density,
+        surface_relaxivity, surface_density,
     )
     debug isa Bool || throw(ArgumentError("debug must be a Bool"))
     source_geometry_ids = [geometry_id(group[index]) for index in 1:length(group)]
@@ -165,7 +165,7 @@ function fix(
     if isempty(group)
         return fix(
             ObstructionGroup[], molecular_pools; diffusivity, R1, R2,
-            off_resonance, permeability, dwell_time, surface_relaxation, density, debug,
+            off_resonance, permeability, dwell_time, surface_relaxivity, surface_density, debug,
         )
     end
     base_geometry = fix_base_geometry(group)
@@ -187,8 +187,8 @@ function fix(
         geometry_ids=source_geometry_ids,
         permeability,
         dwell_time,
-        surface_relaxation,
-        density,
+        surface_relaxivity,
+        surface_density,
     )
     susceptibility = fix_susceptibility(group)
     FixedGeometry{typeof(physical_geometry), typeof(properties.volume), typeof(properties.surface), typeof(susceptibility), typeof(molecular_pools)}(
@@ -220,19 +220,19 @@ function fix(
     off_resonance=0.,
     permeability=0.,
     dwell_time=0.,
-    surface_relaxation=0.,
-    density=nothing,
+    surface_relaxivity=0.,
+    surface_density=nothing,
     debug=false,
 )
     molecular_pools = _fixed_pools(
         molecular_pools;
         diffusivity, R1, R2, off_resonance, permeability, dwell_time,
-        surface_relaxation, density,
+        surface_relaxivity, surface_density,
     )
     debug isa Bool || throw(ArgumentError("debug must be a Bool"))
     if isempty(geometries)
         volume = _zero_volume(molecular_pools)
-        surface = _zero_surface(molecular_pools; permeability, dwell_time, surface_relaxation, density)
+        surface = _zero_surface(molecular_pools; permeability, dwell_time, surface_relaxivity, surface_density)
         surface = merge(surface, (geometry_id=geometry_id_properties(Tuple{UInt, Int}[]),))
         return FixedGeometry{typeof(GeometryTuple{3}(())), typeof(volume), typeof(surface), Tuple{}, typeof(molecular_pools)}(
             GeometryTuple{3}(()),
@@ -249,8 +249,8 @@ function fix(
             molecular_pools;
             permeability,
             dwell_time,
-            surface_relaxation,
-            density,
+            surface_relaxivity,
+            surface_density,
             debug,
         )
         for geometry in geometries

@@ -12,7 +12,7 @@ module ObstructionTypes
 
 import StaticArrays: MVector, SMatrix
 import LinearAlgebra: I
-import ..Fields: Field, property_fields, FieldValue
+import ..Fields: Field, FieldCategory, field_value_name, property_fields, FieldValue
 
 """
 Defines individual obstruction types
@@ -53,25 +53,33 @@ function fields(ot::ObstructionType)
         push!(fields, Field{position_type}(:position, "Spatial offset of obstruction from origin.", zero(position_type), required=true))
     end
 
-    fields = filter(f -> (
+     fields = filter(f -> (
         ~(f.per_surface || f.per_volume) ||
-        ~iszero(length(categories(f, ot)))
+        (f.per_surface && !isempty(ot.surfaces)) ||
+        (f.per_volume && !isempty(ot.volumes))
         ), fields)
     sort!(fields, by=f -> ~f.required)
     return fields
 end
 
-function categories(field::Field, ot::ObstructionType)
-    categories = []
-    if field.per_surface
-        append!(categories, ot.surfaces)
+function _category_aliases(field::Field, category::FieldCategory)
+    canonical_name = field_value_name(field, category)
+    names = Symbol[canonical_name]
+    # Keep the region-first spelling as a convenient synonym for the new name.
+    scope_is_explicit = field.per_surface && field.per_volume &&
+        !(category.region in (:surface, :inside))
+    if !scope_is_explicit
+        push!(names, Symbol(String(category.region), "_", String(field.name)))
     end
-    if field.per_volume
-        append!(categories, ot.volumes)
+    # Preserve the old scope-bearing forms when the region was previously part
+    # of a category such as `inner_surface` or `inner_volume`.
+    if !(category.region in (:surface, :inside))
+        legacy_category = Symbol(String(category.region), "_", String(category.scope))
+        push!(names, Symbol(String(field.name), "_", String(legacy_category)))
+        push!(names, Symbol(String(legacy_category), "_", String(field.name)))
     end
-    return categories
+    unique(names)
 end
-
 
 """
     key_value_pairs(obstruction_type, n_obstructions)
@@ -87,20 +95,28 @@ function key_value_pairs(field::Field, ot::ObstructionType, n_obstructions=0)
     if ~field.per_surface && ~field.per_volume
         return [field.name], D(field.name => FieldValue(field, n_obstructions))
     end
-    cs = categories(field, ot)
-    values = [FieldValue(field, n_obstructions, c) for c in cs]
-    long_name(ct) = Symbol(String(field.name) * "_" * String(ct))
-    long_name2(ct) = Symbol(String(ct) * "_" * String(field.name))
-    if length(cs) == 0
-        return Symbol[], D()
-    elseif length(cs) == 1
-        return [field.name], D(field.name => values[1], long_name(cs[1]) => values[1], long_name2(cs[1]) => values[1])
-    else
-        return long_name.(cs), D(
-            [long_name(c) => v for (c, v) in zip(cs, values)]...,
-            [long_name2(c) => v for (c, v) in zip(cs, values)]...
-        )
+    categories = FieldCategory[]
+    if field.per_surface
+        append!(categories, (FieldCategory(:surface, region) for region in ot.surfaces))
     end
+    if field.per_volume
+        append!(categories, (FieldCategory(:volume, region) for region in ot.volumes))
+    end
+    if isempty(categories)
+        return Symbol[], D()
+    end
+
+    values = [FieldValue(field, n_obstructions, category) for category in categories]
+    unique_names = length(categories) == 1 ? [field.name] :
+        [field_value_name(field, category) for category in categories]
+    mapping = D()
+    length(categories) == 1 && (mapping[field.name] = first(values))
+    for (category, value) in zip(categories, values)
+        for name in _category_aliases(field, category)
+            mapping[name] = value
+        end
+    end
+    unique_names, mapping
 end
 
 function key_value_pairs(fields::Vector{<:Field}, ot::ObstructionType, n_obstructions=0)

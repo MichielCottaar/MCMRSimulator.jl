@@ -29,6 +29,8 @@ Surface density keeps its absolute-value fallback behavior. For a bound pool at 
 
 There is a subtle difference between setting these parameters for a whole group of spheres at once (`Spheres(..., R2_inside=0.1)`) or for each sphere individually (`Spheres(..., R2_inside=[0.1, 0.1, 0.1])`). The former will increase the `R2` within the whole `Spheres` object uniformly by 0.1. The latter will raise the `R2` within each sphere by 0.1. This means that in the latter case, if the spin is within multiple spheres, it will receive a contribution from each one.
 
+For `Annuli`, field names use `inner` or `outer` without repeating the scope when a property applies to only one scope: for example, `surface_density_inner` and `relative_diffusivity_outer`. MRI properties apply to both volumes and surfaces, so their names keep the scope to distinguish them, as in `R1_inner_volume` and `R1_inner_surface`.
+
 If not set at the global or local level, there will be no longitudinal or transverse relaxation and there will be no off-resonance field.
 
 From the command line interface, the global parameters are set during the `mcmr run` command using `--diffusivity`, `--R1`, and `--R2` keywords.
@@ -38,4 +40,4 @@ Local parameters will already have been set at an earlier stage during the creat
 Collision properties determine the behaviour of spins at the time of a collision. Like MRI properties they can be set at the global level (while creating [`Simulation`](@ref)) or overwritten at the local level ([geometry](@ref geometry)). There are four such properties:
 - `surface_relaxivity` sets the transverse signal loss at each collision for a free pool.
 - `permeability` sets the rate of spins passing through the surface (arbitrary units); it can also be set per free pool. Set it to infinity for a fully permeable surface and zero for an impermeable surface. If spins do not pass through, they undergo regular reflection or may get stuck. Its effect is adjusted for the timestep.
-- `surface_density` sets the fallback density of stuck spins; a bound pool can supply its own `density`. `dwell_time` supplies the fallback residence time, with pool-pair values available in `MolecularPools.dwell_time`. These settings can represent water temporarily stuck at membranes or spins in a membrane pool that exchanges with free water.
+- `surface_density` sets the fallback density of stuck spins; a bound pool can supply its own `surface_density`. `dwell_time` supplies the fallback residence time, with pool-pair values available in `MolecularPools.dwell_time`; `dwell_time_from_free` and `dwell_time_from_bound` provide the corresponding destination-ordered values for each source pool. These settings can represent water temporarily stuck at membranes or spins in a membrane pool that exchanges with free water.

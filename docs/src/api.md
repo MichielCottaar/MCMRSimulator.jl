@@ -91,7 +91,7 @@ simulator_movie
 
 ## Probing MCMR internals
 The callable property tokens are `R1`, `R2`, `off_resonance`, `diffusivity`,
-`volume_density`, `surface_density`, `dwell_time_free`, `dwell_time_bound`,
+`volume_density`, `surface_density`, `dwell_time_from_free`, `dwell_time_from_bound`,
 `free_exchange`, `bound_exchange`, `permeability`, and `surface_relaxivity`.
 ```@docs
 MCMRSimulator.gyromagnetic_ratio

@@ -38,6 +38,58 @@ end
 
 description(f::Field) = f.description
 
+"""Scope and geometric region associated with a per-volume or per-surface field value."""
+struct FieldCategory
+    scope::Symbol
+    region::Symbol
+    function FieldCategory(scope::Symbol, region::Symbol)
+        scope in (:surface, :volume) || throw(ArgumentError(
+            "field category scope must be :surface or :volume",
+        ))
+        new(scope, region)
+    end
+end
+
+function FieldCategory(category::Symbol)
+    category === :surface && return FieldCategory(:surface, :surface)
+    category === :inside && return FieldCategory(:volume, :inside)
+    text = String(category)
+    endswith(text, "_surface") && return FieldCategory(
+        :surface, Symbol(text[1:(end - length("_surface"))]),
+    )
+    endswith(text, "_volume") && return FieldCategory(
+        :volume, Symbol(text[1:(end - length("_volume"))]),
+    )
+    throw(ArgumentError("cannot determine field scope from category $category"))
+end
+
+function FieldCategory(field::Field, category::Symbol)
+    if category in (:surface, :inside) || endswith(String(category), "_surface") ||
+       endswith(String(category), "_volume")
+        return FieldCategory(category)
+    elseif field.per_surface && !field.per_volume
+        return FieldCategory(:surface, category)
+    elseif field.per_volume && !field.per_surface
+        return FieldCategory(:volume, category)
+    end
+    throw(ArgumentError("scope is required for field category $category on $(field.name)"))
+end
+
+function Base.show(io::IO, category::FieldCategory)
+    print(io, "$(category.region)_$(category.scope)")
+end
+
+function field_value_name(field::Field, category::FieldCategory)
+    region = String(category.region)
+    scope_is_implied = if field.per_surface && field.per_volume
+        region == "surface" || region == "inside"
+    else
+        true
+    end
+    suffix = scope_is_implied ? region : "$(region)_$(category.scope)"
+    Symbol(field.name, "_", suffix)
+end
+
 """
     convert_value(T, value, required::Bool)
 
@@ -80,7 +132,7 @@ For a non-required field, it can also be nothing (or a vector containing nothing
 mutable struct FieldValue{T, K}
     field :: Field
     n_obstructions :: Int
-    category :: Union{Nothing, Symbol}
+    category :: Union{Nothing, FieldCategory}
     pool_data :: PoolSpecificValues{T, K}
     function FieldValue(field::Field{T}, n_obstructions, varargs...) where {T}
         if field.per_surface || field.per_volume
@@ -96,7 +148,7 @@ mutable struct FieldValue{T, K}
             error("Too many arguments to FieldValue")
         end
         if field.per_surface || field.per_volume
-            @assert category isa Symbol
+            category = category isa FieldCategory ? category : FieldCategory(field, category)
         else
             @assert isnothing(category)
         end
@@ -127,7 +179,7 @@ value_as_vector(fv::FieldValue{T}) where {T} = fv.value isa Union{Nothing, T} ? 
 
 description(fv::FieldValue{T}) where {T} = (
     description(fv.field) * 
-    (isnothing(fv.category) ? "" : " $(uppercasefirst(String(fv.category))) property.") *
+    (isnothing(fv.category) ? "" : " $(uppercasefirst(String(fv.category.region))) $(fv.category.scope) property.") *
     (fv.field.required ? " Field is required." : " Field can be null.") *
     (" Expected type: $T.")
 )
@@ -270,9 +322,9 @@ property_fields = (
     Field{Float64}(:dwell_time, "Average time a particle stays stuck to the surface (ms).", per_surface=true, pool_specific=true),
     Field{Float64}(:free_exchange, "Symmetric free-pool exchange rate coefficient.", 0., per_volume=true, pool_specific=true),
     Field{Float64}(:bound_exchange, "Symmetric bound-pool exchange rate coefficient.", 0., per_surface=true, pool_specific=true),
-    Field{Float64}(:density, "Surface density of stuck particles relative to the volume density (um).", per_surface=true, pool_specific=true),
+    Field{Float64}(:surface_density, "Surface density of stuck particles relative to the volume density (um).", per_surface=true, pool_specific=true),
     Field{Float64}(:permeability, "Rate of particle passing through the obstruction in arbitrary units.", per_surface=true, pool_specific=true),
-    Field{Float64}(:relaxation, "Rate of signal loss at each collision. The actual signal loss at each collision is e^(-x * sqrt(t)), where x is this rate and t is the timestep.", per_surface=true, pool_specific=true),
+    Field{Float64}(:surface_relaxivity, "Rate of signal loss at each collision. The actual signal loss at each collision is e^(-x * sqrt(t)), where x is this rate and t is the timestep.", per_surface=true, pool_specific=true),
     Field{Float64}(:size_scale, "Size of the smallest obstructions. If not set explicitly, this will be determined by the minimum radius or distance between objects (see `size_scale`).", only_group=true),
 )
 

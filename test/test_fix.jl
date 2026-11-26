@@ -155,16 +155,16 @@ const fix = mr.Geometries.Fix.fix
         cylinders,
         default_molecular_pools;
         dwell_time=8.0,
-        surface_relaxation=9.0,
-        density=10.0,
+        surface_relaxivity=9.0,
+        surface_density=10.0,
     )
     @test cylinder_properties.volume.R1 isa Properties.GeometryVectorProperties
     @test get_value(cylinder_properties.volume.R1, (2,)) == (2.0, (2,))
     @test get_value(cylinder_properties.volume.R2, (1,)) == (3.0, ())
     @test get_value(cylinder_properties.surface.permeability, (2,)) == (7.0, (2,))
     @test get_value(cylinder_properties.surface.dwell_time, (1,)) == (8.0, ())
-    @test get_value(cylinder_properties.surface.surface_relaxation, (1,)) == (9.0, ())
-    @test get_value(cylinder_properties.surface.density, (1,)) == (10.0, ())
+    @test get_value(cylinder_properties.surface.surface_relaxivity, (1,)) == (9.0, ())
+    @test get_value(cylinder_properties.surface.surface_density, (1,)) == (10.0, ())
 
     wall_properties = FixProperties.fix_properties(
         mr.Walls(position=0.0, R1_surface=2.0), default_molecular_pools,
@@ -177,8 +177,8 @@ const fix = mr.Geometries.Fix.fix
         outer=2.0,
         R1_inner_volume=1.0,
         R1_outer_volume=2.0,
-        permeability_inner_surface=3.0,
-        permeability_outer_surface=4.0,
+        permeability_inner=3.0,
+        permeability_outer=4.0,
     ), default_molecular_pools)
     @test annulus_properties.volume.R1 isa Properties.GeometryTupleProperties
     @test get_value(annulus_properties.volume.R1, (1, 1)) == (-1.0, (1,))
@@ -196,13 +196,13 @@ end
         R1_inside=2.0,
         permeability_surface=3.0,
     )
-    fixed = fix(group; dwell_time=4.0, surface_relaxation=5.0, density=6.0)
+    fixed = fix(group; dwell_time=4.0, surface_relaxivity=5.0, surface_density=6.0)
     @test fixed isa mr.Geometries.Fix.FixedGeometry
     @test fixed.volume.R1.value == 2.0
     @test fixed.surface.permeability.value == 3.0
     @test fixed.surface.dwell_time.value == 4.0
-    @test fixed.surface.surface_relaxation.value == 5.0
-    @test fixed.surface.density.value == 6.0
+    @test fixed.surface.surface_relaxivity.value == 5.0
+    @test fixed.surface.surface_density.value == 6.0
     @test fix(fixed) === fixed
 
     grid_group = mr.Spheres(radius=1.0, grid_resolution=0.5)
@@ -227,7 +227,7 @@ end
     combined = fix([mr.Walls(position=0.0), group])
     @test combined.geometry isa mr.Geometries.Internal.PhysicalGeometries.Groups.GeometryTuple
     @test combined.volume.R1 isa Properties.GeometryTupleProperties
-    @test combined.surface.density isa Properties.GeometryTupleProperties
+    @test combined.surface.surface_density isa Properties.GeometryTupleProperties
 
     homogeneous = fix([mr.Walls(position=1.0), mr.Walls(position=2.0)])
     @test homogeneous.geometry isa Transformations.Rotate
@@ -237,7 +237,7 @@ end
     @test first(fallback_fixed.molecular_pools.free).R1 == 1.0
     @test first(fallback_fixed.molecular_pools.free).R2 == 2.0
     @test first(fallback_fixed.molecular_pools.free).off_resonance == 3.0
-    @test_throws MethodError fix(group; relaxation=1.0)
+    @test_throws MethodError fix(group; surface_relaxation=1.0)
 
     mesh = mr.Mesh(
         vertices=[
@@ -258,15 +258,15 @@ end
         R1_inside=2.0,
         permeability_surface=[3.0, 4.0, 5.0, 6.0, 7.0, 8.0],
     )
-    fixed_mesh = fix(mesh; dwell_time=4.0, surface_relaxation=5.0, density=6.0)
+    fixed_mesh = fix(mesh; dwell_time=4.0, surface_relaxivity=5.0, surface_density=6.0)
     @test fixed_mesh.geometry isa mr.Geometries.Internal.PhysicalGeometries.Grids.Grid
     @test first(fixed_mesh.geometry.geometry.geometries) isa Meshes.Mesh
     @test fixed_mesh.volume.R1.value == 2.0
     @test get_value(fixed_mesh.surface.permeability, (1, 2))[1] == 4.0
     @test get_value(fixed_mesh.surface.permeability, (2, 1))[1] == 6.0
     @test get_value(fixed_mesh.surface.dwell_time, (2, 2))[1] == 4.0
-    @test get_value(fixed_mesh.surface.surface_relaxation, (1, 2))[1] == 5.0
-    @test get_value(fixed_mesh.surface.density, (2, 2))[1] == 6.0
+    @test get_value(fixed_mesh.surface.surface_relaxivity, (1, 2))[1] == 5.0
+    @test get_value(fixed_mesh.surface.surface_density, (2, 2))[1] == 6.0
 
     mesh.size_scale = 0.25
     fixed_mesh_override = fix(mesh)

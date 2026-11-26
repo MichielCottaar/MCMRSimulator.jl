@@ -162,7 +162,7 @@ function Simulation(
     permeability=0.,
     surface_density=0.,
     dwell_time=0.,
-    surface_relaxation=0.,
+    surface_relaxivity=0.,
     R1=0.,
     R2=0.,
     off_resonance=0.,
@@ -181,9 +181,9 @@ function Simulation(
         R2,
         off_resonance,
         permeability,
-        density=surface_density,
+        surface_density,
         dwell_time,
-        surface_relaxation,
+        surface_relaxivity,
         debug,
     )
 

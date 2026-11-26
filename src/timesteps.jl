@@ -51,7 +51,7 @@ function TimeStep(;
             tortuosity * use_size_scale^2 / maximum_diffusivity,
             Internal.max_timestep_sticking(geometry, diffusivity, transfer),
             max_timestep_permeability(geometry, permeability),
-            max_timestep_surface_relaxation(geometry, surface_relaxation),
+            max_timestep_surface_relaxivity(geometry, surface_relaxation),
             Internal.min_dwell_time(geometry) * dwell_time,
         )
     idx = argmin(options)
@@ -142,10 +142,10 @@ function max_timestep_permeability(geometry, target_probability)
 end
 
 """
-    max_timestep_surface_relaxation(geometry, scaling)
+    max_timestep_surface_relaxivity(geometry, scaling)
 
-Compute the maximum timestep necessary to maintain accuracy in estimating the transverse signal loss due to surface relaxation.
+Compute the maximum timestep necessary to maintain accuracy in estimating the transverse signal loss due to surface relaxivity.
 """
-max_timestep_surface_relaxation(geometry, scaling) = scaling * Internal.max_surface_relaxation(geometry)^(-2)
+max_timestep_surface_relaxivity(geometry, scaling) = scaling * Internal.max_surface_relaxivity(geometry)^(-2)
 
 end

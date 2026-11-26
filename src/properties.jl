@@ -80,8 +80,8 @@ for (name, accumulator, volume_property, free_pool, surface_property, bound_pool
         (:R1, (+), true, true, true, true),
         (:R2, (+), true, true, true, true),
         (:off_resonance, (+), true, true, true, true),
-        (:dwell_time_free, nothing, false, true, true, false),
-        (:dwell_time_bound, nothing, false, false, true, true),
+        (:dwell_time_from_free, nothing, false, true, true, false),
+        (:dwell_time_from_bound, nothing, false, false, true, true),
         (:free_exchange, (+), true, true, false, false),
         (:bound_exchange, nothing, false, false, true, true),
         (:diffusivity, (*), true, true, false, false),
@@ -108,8 +108,8 @@ Returns the property value for gaps.
 """
 gap_value(::Property, ::FixedPool) = 0.
 gap_value(::Property{:permeability}, ::FixedPool) = Inf
-gap_value(::Property{:dwell_time_free}, ::FixedPool{I, Nf, Nb}) where {I, Nf, Nb} = zero(SVector{Nb, Float64})
-gap_value(::Property{:dwell_time_bound}, ::FixedPool{I, Nf, Nb}) where {I, Nf, Nb} = zero(SVector{Nf, Float64})
+gap_value(::Property{:dwell_time_from_free}, ::FixedPool{I, Nf, Nb}) where {I, Nf, Nb} = zero(SVector{Nb, Float64})
+gap_value(::Property{:dwell_time_from_bound}, ::FixedPool{I, Nf, Nb}) where {I, Nf, Nb} = zero(SVector{Nf, Float64})
 gap_value(::Property{:free_exchange}, ::FixedPool{I, Nf, Nb}) where {I, Nf, Nb} = zero(SVector{Nf, Float64})
 gap_value(::Property{:bound_exchange}, ::FixedPool{I, Nf, Nb}) where {I, Nf, Nb} = zero(SVector{Nb, Float64})
 
@@ -164,11 +164,7 @@ function (prop::Property{name})(pool::FixedPool, geometry, isinside, collision=n
     if !retrieve_surface
         return after_volume
     end
-    surface_name = name === :surface_density ? :density :
-        name === :surface_relaxivity ? :surface_relaxation :
-        name === :dwell_time_free ? :dwell_time_from_free :
-        name === :dwell_time_bound ? :dwell_time_from_bound : name
-    surface_value = Internal.get_value(getfield(geometry.surface, surface_name), collision, pool)
+    surface_value = Internal.get_value(getfield(geometry.surface, name), collision, pool)
     if isnothing(accumulator)
         return surface_value
     else
