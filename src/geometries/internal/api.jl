@@ -5,7 +5,7 @@ import LinearAlgebra: I, norm, ⋅
 import Bessels: besseli0x
 import ....MolecularPoolsConfig: FixedMolecularPools, FixedPool, FixedFreePool, FixedBoundPool
 import ....Properties: Property, accumulate_volume, is_volume_property, is_surface_property,
-    for_free_pool, for_bound_pool, gap_value
+    for_free_pool, for_bound_pool, gap_value, volume_density
 import ..BoundingBoxes: BoundingBox
 import .InternalBoundingBoxes: InternalBoundingBox
 import .InternalBoundingBoxes
@@ -79,17 +79,12 @@ end
 
 inside_cache_type(geometry::FixedGeometry) = Vector{inside_indices_eltype(typeof(geometry.geometry))}
 
-function _first_free_pool(geometry::FixedGeometry)
-    isempty(geometry.molecular_pools.free) && throw(ArgumentError(
-        "This geometry has no free molecular pool",
+function _require_sampling_pool(pool, configured_pools, family::Symbol)
+    pool in configured_pools || throw(ArgumentError(
+        "sampling pool $(pool.name) is not configured as a $family pool for this geometry",
     ))
-    first(geometry.molecular_pools.free)
+    pool
 end
-
-_local_volume_density(geometry::FixedGeometry, inside, pool::FixedFreePool) =
-    pool.volume_density * accumulate_value(
-        (*), geometry.volume.volume_density, geometry, inside, pool,
-    )
 
 is_liminal(geometry::FixedGeometry) = is_liminal(typeof(geometry.geometry))
 
@@ -98,11 +93,12 @@ inverse_mean_free_path(geometry::FixedGeometry, direction::SVector{3, Float64}) 
 
 function volume_sampling(
     fixed_geometry::FixedGeometry,
+    pool::FixedFreePool,
     bounding_box::InternalBoundingBox{3},
     sample_density::Number,
     ; no_deproject=false,
 )
-    pool = _first_free_pool(fixed_geometry)
+    _require_sampling_pool(pool, fixed_geometry.molecular_pools.free, :free)
     pool_density = pool.volume_density
     density_properties = fixed_geometry.volume.volume_density
     if isone(pool_density) && all(==(1.), all_property_values(density_properties))
@@ -120,27 +116,34 @@ function volume_sampling(
         bounding_box,
         sample_density;
         no_deproject,
-        density_at_inside=inside -> _local_volume_density(fixed_geometry, IsInside(inside), pool),
+        density_at_inside=inside -> volume_density(pool, fixed_geometry, IsInside(inside)),
         initial_density_scale,
     )
 end
 
 volume_sampling(
     geometry::FixedGeometry,
+    pool::FixedFreePool,
     bounding_box::BoundingBox,
-    volume_density::Number;
+    sample_density::Number;
     no_deproject=false,
 ) = volume_sampling(
     geometry,
+    pool,
     InternalBoundingBox(bounding_box),
-    volume_density;
+    sample_density;
     no_deproject,
 )
 
-function inside_sampling(geometry::FixedGeometry, density::Number; kwargs...)
-    pool = _first_free_pool(geometry)
+volume_sampling(::FixedGeometry, ::InternalBoundingBox{3}, ::Number; kwargs...) =
+    throw(ArgumentError("volume_sampling requires an explicit free pool"))
+volume_sampling(::FixedGeometry, ::BoundingBox, ::Number; kwargs...) =
+    throw(ArgumentError("volume_sampling requires an explicit free pool"))
+
+function inside_sampling(geometry::FixedGeometry, pool::FixedFreePool, density::Number; kwargs...)
+    _require_sampling_pool(pool, geometry.molecular_pools.free, :free)
     density_properties = geometry.volume.volume_density
-    density_at_inside = inside -> _local_volume_density(geometry, IsInside(inside), pool)
+    density_at_inside = inside -> volume_density(pool, geometry, IsInside(inside))
     pool_density = pool.volume_density
     initial_density_scale = max(
         1., pool_density * maximum(all_property_values(density_properties); init=1.),
@@ -154,18 +157,26 @@ function inside_sampling(geometry::FixedGeometry, density::Number; kwargs...)
     )
 end
 
+inside_sampling(::FixedGeometry, ::Number; kwargs...) =
+    throw(ArgumentError("inside_sampling requires an explicit free pool"))
+
 # A fixed geometry represents one user geometry unless it is a tuple of groups.
 Base.length(geometry::FixedGeometry) =
     geometry.geometry isa GeometryTuple ? length(geometry.geometry) : 1
 
 function bound_intersection_type(geometry::FixedGeometry)
-    indices_type = bound_intersection_type(
-        geometry.geometry,
-        geometry.surface.surface_density,
-    )
-    indices_type === Union{} && return Union{}
+    indices_types = Any[]
+    for pool in geometry.molecular_pools.bound
+        pool_indices_type = bound_intersection_type(
+            geometry.geometry,
+            Properties.select_pool_tree(geometry.surface.surface_density, pool),
+        )
+        pool_indices_type === Union{} && continue
+        append!(indices_types, pool_indices_type isa Union ?
+            Base.uniontypes(pool_indices_type) : (pool_indices_type,))
+    end
+    isempty(indices_types) && return Union{}
 
-    index_types = indices_type isa Union ? Base.uniontypes(indices_type) : (indices_type,)
     Union{
         (
             Intersection{
@@ -175,7 +186,7 @@ function bound_intersection_type(geometry::FixedGeometry)
                     Tuple{typeof(geometry.geometry), index_type},
                 ),
             }
-            for index_type in index_types
+            for index_type in unique(indices_types)
         )...
     }
 end
@@ -411,16 +422,18 @@ end
 
 function random_surface_positions(
     fixed_geometry::FixedGeometry,
+    pool::FixedBoundPool,
     bounding_box::InternalBoundingBox{3},
-    volume_density::Number;
+    sample_density::Number;
     include_gap=false,
     kwargs...,
 )
+    _require_sampling_pool(pool, fixed_geometry.molecular_pools.bound, :bound)
     all_positions, all_indices = random_surface_positions(
         fixed_geometry.geometry,
-        fixed_geometry.surface.surface_density,
+        Properties.select_pool_tree(fixed_geometry.surface.surface_density, pool),
         bounding_box,
-        volume_density;
+        sample_density;
          include_gap, kwargs...,
     )
     
@@ -472,16 +485,22 @@ end
 
 function random_surface_positions(
     geometry::FixedGeometry,
+    pool::FixedBoundPool,
     bounding_box::BoundingBox,
-    volume_density::Number;
+    sample_density::Number;
     include_gap=false,
     kwargs...,
 )
     random_surface_positions(
-        geometry, InternalBoundingBox(bounding_box), volume_density;
+        geometry, pool, InternalBoundingBox(bounding_box), sample_density;
         include_gap, kwargs...,
     )
 end
+
+random_surface_positions(::FixedGeometry, ::InternalBoundingBox{3}, ::Number; kwargs...) =
+    throw(ArgumentError("random_surface_positions requires an explicit bound pool"))
+random_surface_positions(::FixedGeometry, ::BoundingBox, ::Number; kwargs...) =
+    throw(ArgumentError("random_surface_positions requires an explicit bound pool"))
 
 """
     geometry_mesh(geometry)

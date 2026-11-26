@@ -11,7 +11,7 @@
         -sqrt(π * timestep / local_diffusivity) *
         surface_density / (2 * dwell_time * local_volume_density),
     )
-    @test mr.Properties.stick_probability(
+    @test mr.Geometries.Internal.stick_probability(
         surface_density,
         dwell_time,
         local_diffusivity,
@@ -20,15 +20,15 @@
     ) ≈ expected
 
     legacy_expected = 1 - exp(-sqrt(π * timestep / global_diffusivity) * surface_density / (2 * dwell_time))
-    @test mr.Properties.stick_probability(
+    @test mr.Geometries.Internal.stick_probability(
         surface_density, dwell_time, global_diffusivity, timestep,
     ) ≈ legacy_expected
 
-    @test mr.Properties.stick_probability(0., 1., 0., timestep, 0.) == 0.
-    @test mr.Properties.stick_probability(1., Inf, 0., timestep, 0.) == 0.
-    @test_throws ArgumentError mr.Properties.stick_probability(1., 1., 0., timestep, 1.)
-    @test_throws ArgumentError mr.Properties.stick_probability(1., 1., 1., timestep, 0.)
-    @test_throws ErrorException mr.Properties.stick_probability(1., 0., 1., timestep, 1.)
+    @test mr.Geometries.Internal.stick_probability(0., 1., 0., timestep, 0.) == 0.
+    @test mr.Geometries.Internal.stick_probability(1., Inf, 0., timestep, 0.) == 0.
+    @test_throws ArgumentError mr.Geometries.Internal.stick_probability(1., 1., 0., timestep, 1.)
+    @test_throws ArgumentError mr.Geometries.Internal.stick_probability(1., 1., 1., timestep, 0.)
+    @test_throws ErrorException mr.Geometries.Internal.stick_probability(1., 0., 1., timestep, 1.)
 end
 
 @testset "Generate stuck particles" begin

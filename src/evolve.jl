@@ -14,13 +14,14 @@ import ..Methods: get_time
 import ..Spins: @spin_rng, Spin, Snapshot, stuck, SpinOrientationSum, get_sequence, orientation, SpinOrientation, static_vector_type, isinside
 import ..Simulations: Simulation, _to_snapshot, spin_type
 import ..Relax: relax!
-import ..Properties: stick_probability, diffusivity, volume_density, surface_density,
+import ..Properties: diffusivity, volume_density, surface_density,
     dwell_time_from_free, dwell_time_from_bound, surface_relaxivity, permeability
 import ..Subsets: Subset, get_subset
 import ..Reflections: Reflection, possible_reflection_types, previous_hit, direction
 import ..MolecularPoolsConfig: FixedPool, FixedFreePool, FixedBoundPool
 import ..Geometries.Internal: Intersection, detect_intersection, permeability_probability,
-    FixedGeometry, to_inside_index, is_liminal, tortuosity_transform, IsInside
+    FixedGeometry, to_inside_index, is_liminal, tortuosity_transform, IsInside,
+    stick_probability
 import ..Geometries.Internal: update_property_indices!
 
 function _update_isinside!(spin::Spin, reflection::Reflection, geometry::FixedGeometry)

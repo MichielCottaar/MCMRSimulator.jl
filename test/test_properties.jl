@@ -8,7 +8,8 @@ import MCMRSimulator.Geometries.Fix: fix
 import MCMRSimulator.Geometries.Internal:
     IsInside, isinside_fixed, maximum_relative_diffusivity
 import MCMRSimulator.Geometries.Internal.Properties:
-    GeometryLeafProperties, GeometryVectorProperties, additional_product_factor
+    GeometryLeafProperties, GeometryVectorProperties, GeometryTupleProperties,
+    GeometryPoolProperties, additional_product_factor, select_pool_tree
 import MCMRSimulator.Geometries.Internal: inside_sampling, volume_sampling
 import MCMRSimulator.Geometries.Internal.InternalBoundingBoxes: InternalBoundingBox
 import MCMRSimulator.Geometries.User.Obstructions.Fields: value_for_pool
@@ -504,8 +505,10 @@ volume_density(geometry, state, pool) =
             volume_density=[3., 3.],
         ))
         sample_density = 80.
+        @test_throws ArgumentError inside_sampling(geometry, sample_density)
         positions, inside_indices = inside_sampling(
             geometry,
+            first(geometry.molecular_pools.free),
             sample_density;
             rng=Random.MersenneTwister(817),
         )
@@ -522,11 +525,28 @@ volume_density(geometry, state, pool) =
         @test length(positions) == n_overlap + n_exclusive
     end
 
+    @testset "Pool-tree selection descends through geometry nodes" begin
+        pools = mr.MolecularPoolsConfig.fix_pools(mr.MolecularPools(
+            bound=[mr.BoundPool(:bound_a), mr.BoundPool(:bound_b)],
+        ))
+        tree = GeometryTupleProperties((
+            GeometryVectorProperties([
+                GeometryPoolProperties((11., 22.); family=:bound),
+            ]),
+        ))
+
+        selected_a = select_pool_tree(tree, first(pools.bound))
+        selected_b = select_pool_tree(tree, last(pools.bound))
+        @test selected_a.properties[1].properties[1].value == 11.
+        @test selected_b.properties[1].properties[1].value == 22.
+    end
+
     @testset "Volume sampling weights overlapping volume densities" begin
         box = mr.BoundingBox(2.)
         uniform_geometry = fix(mr.Spheres(radius=1.))
         Random.seed!(919)
-        uniform_samples = volume_sampling(uniform_geometry, box, 20.)
+        free_pool = first(uniform_geometry.molecular_pools.free)
+        uniform_samples = volume_sampling(uniform_geometry, free_pool, box, 20.)
         Random.seed!(919)
         original_samples = volume_sampling(
             uniform_geometry.geometry, InternalBoundingBox(box), 20.,
@@ -540,7 +560,9 @@ volume_density(geometry, state, pool) =
         ))
         sample_density = 20.
         Random.seed!(817)
-        positions, inside_indices = volume_sampling(geometry, box, sample_density)
+        positions, inside_indices = volume_sampling(
+            geometry, first(geometry.molecular_pools.free), box, sample_density,
+        )
 
         sphere_volume = 4π / 3
         overlap_volume = 5π / 12
@@ -570,7 +592,9 @@ volume_density(geometry, state, pool) =
         @test geometry.geometry.weighted_cell_volume[] ≈ 4π * cell_radius^3 / 3 rtol=0.01
 
         Random.seed!(12345)
-        positions, inside_indices = volume_sampling(geometry, box, global_density)
+        positions, inside_indices = volume_sampling(
+            geometry, first(geometry.molecular_pools.free), box, global_density,
+        )
         box_volume = 1000.
         expected_extracellular = global_density * extracellular_fraction * box_volume
         expected_intracellular = global_density * (1 - extracellular_fraction) * 3 * box_volume

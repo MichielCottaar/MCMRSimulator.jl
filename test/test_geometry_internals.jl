@@ -65,17 +65,32 @@ end
 @testset "Volume and spin sampling" begin
     fixed_sphere = mr.Geometries.fix(mr.Spheres(radius=1., surface_density=1.))
     bounding_box = mr.BoundingBox(4.)
-    positions, inside = GI.volume_sampling(fixed_sphere, bounding_box, 1.)
+    positions, inside = GI.volume_sampling(
+        fixed_sphere, first(fixed_sphere.molecular_pools.free), bounding_box, 1.,
+    )
     @test length(positions) == length(inside)
     @test all(indices isa Vector for indices in inside)
 
     samples = mr.spin_sampling(fixed_sphere, bounding_box, 1.)
     @test all(typeof(sample).parameters[1] == 0 for sample in samples)
     @test all(sample.isinside isa Vector for sample in samples)
+    @test_throws ArgumentError GI.volume_sampling(fixed_sphere, bounding_box, 1.)
+    @test_throws ArgumentError GI.random_surface_positions(fixed_sphere, bounding_box, 1.)
 
     snapshot = mr.Snapshot(10, bounding_box, fixed_sphere; longitudinal=0.5)
     @test length(snapshot) == 10
     @test all(mr.longitudinal(snapshot) .== 5.0)
+
+    pools = mr.MolecularPools(
+        free=[mr.FreePool(:free_a; volume_density=0.5), mr.FreePool(:free_b; volume_density=1.5)],
+        bound=[mr.BoundPool(:bound_a; surface_density=0.5), mr.BoundPool(:bound_b; surface_density=1.5)],
+    )
+    multipool_geometry = mr.fix(mr.Spheres(radius=1.), pools)
+    multipool_samples = mr.spin_sampling(multipool_geometry, bounding_box, 5.)
+    free_samples = filter(sample -> isnothing(sample.reflection), multipool_samples)
+    bound_samples = filter(sample -> !isnothing(sample.reflection), multipool_samples)
+    @test Set(sample.pool.name for sample in free_samples) == Set((:free_a, :free_b))
+    @test Set(sample.pool.name for sample in bound_samples) == Set((:bound_a, :bound_b))
 end
 
 @testset "intersection grids" begin
@@ -2452,7 +2467,7 @@ end
             ))
             Random.seed!(3456)
             overlap_positions, overlap_indices = GI.inside_sampling(
-                overlapping_spheres, 1500.,
+                overlapping_spheres, first(overlapping_spheres.molecular_pools.free), 1500.,
             )
             union_volume = 9π / 4
             @test length(overlap_positions) / 1500 ≈ union_volume rtol=0.035
@@ -2505,7 +2520,9 @@ end
                 mr.MolecularPoolsConfig.fix_pools(mr.MolecularPools()),
             )
             Random.seed!(4567)
-            fixed_mesh_positions, fixed_mesh_indices = GI.inside_sampling(mesh_fixed, 1000.)
+            fixed_mesh_positions, fixed_mesh_indices = GI.inside_sampling(
+                mesh_fixed, first(mesh_fixed.molecular_pools.free), 1000.,
+            )
             @test length(fixed_mesh_positions) / 1000 ≈ 1 / 6 rtol=0.1
             @test all(index == [()] for index in fixed_mesh_indices)
         end
@@ -2759,7 +2776,9 @@ end
         @test GI.PhysicalGeometries.intersection_type(typeof(fixed_cells.geometry)) ==
             Tuple{Tuple{Int, SVector{3, Float64}}, Int}
         sampling_box = mr.BoundingBox(5.)
-        volume_positions, volume_indices = GI.volume_sampling(fixed_cells, sampling_box, 0.2)
+        volume_positions, volume_indices = GI.volume_sampling(
+            fixed_cells, first(fixed_cells.molecular_pools.free), sampling_box, 0.2,
+        )
         @test length(volume_positions) == length(volume_indices)
         @test count(isempty, volume_indices) ≈
             0.2 * 0.2 * 10^3 rtol=0.25
@@ -2779,7 +2798,7 @@ end
             extracellular_fraction=0.2,
         ))
         surface_positions, surface_intersections = GI.random_surface_positions(
-            surface_cells, sampling_box, 1.,
+            surface_cells, first(surface_cells.molecular_pools.bound), sampling_box, 1.,
         )
         @test length(surface_positions) == length(surface_intersections)
         @test all(all(position .>= -5) && all(position .<= 5) for position in surface_positions)

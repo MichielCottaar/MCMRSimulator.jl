@@ -439,30 +439,34 @@ function spin_type(geometry::FixedGeometry, ::Val{N}) where {N}
 end
 
 function spin_sampling(geometry::FixedGeometry, bounding_box::BoundingBox, volume_density::Number)
-    isempty(geometry.molecular_pools.free) && throw(ArgumentError(
-        "Cannot sample free spins without a configured free pool",
-    ))
-    volume_positions, volume_indices = volume_sampling(geometry, bounding_box, volume_density)
     S = spin_type(geometry, Val(0))
     cache_type = inside_cache_type(geometry)
     orientations = static_vector_type(0){SpinOrientation}()
-    spins = S[
-        S(position, orientations, nothing, FixedXoshiro(), cache_type(indices), :valid,
-          sorted_property_indices(geometry, indices), first(geometry.molecular_pools.free))
-        for (position, indices) in zip(volume_positions, volume_indices)
-    ]
+    spins = S[]
 
-    surface_positions, intersections = random_surface_positions(geometry, bounding_box, volume_density)
-    !isempty(surface_positions) && isempty(geometry.molecular_pools.bound) && throw(ArgumentError(
-        "Cannot sample bound spins without a configured bound pool",
-    ))
-    for (position, intersection) in zip(surface_positions, intersections)
-        direction = Random.randn(SVector{3, Float64})
-        direction ⋅ intersection.normal < 0 && (direction = -direction)
-        reflection = Reflection(intersection, -direction, norm(direction), 0., 0.)
-        indices = cache_type(isinside_fixed(geometry, position, intersection).inside_of)
-        push!(spins, S(position, orientations, reflection, FixedXoshiro(), indices, :valid,
-                       sorted_property_indices(geometry, indices), first(geometry.molecular_pools.bound)))
+    for pool in geometry.molecular_pools.free
+        volume_positions, volume_indices = volume_sampling(
+            geometry, pool, bounding_box, volume_density,
+        )
+        append!(spins, (
+            S(position, orientations, nothing, FixedXoshiro(), cache_type(indices), :valid,
+              sorted_property_indices(geometry, indices), pool)
+            for (position, indices) in zip(volume_positions, volume_indices)
+        ))
+    end
+
+    for pool in geometry.molecular_pools.bound
+        surface_positions, intersections = random_surface_positions(
+            geometry, pool, bounding_box, volume_density,
+        )
+        for (position, intersection) in zip(surface_positions, intersections)
+            direction = Random.randn(SVector{3, Float64})
+            direction ⋅ intersection.normal < 0 && (direction = -direction)
+            reflection = Reflection(intersection, -direction, norm(direction), 0., 0.)
+            indices = cache_type(isinside_fixed(geometry, position, intersection).inside_of)
+            push!(spins, S(position, orientations, reflection, FixedXoshiro(), indices, :valid,
+                           sorted_property_indices(geometry, indices), pool))
+        end
     end
     spins
 end
@@ -523,21 +527,21 @@ Base.show(io::IO, snap::Snapshot{N}) where {N} = print(io, "Snapshot($(length(sn
 
 
 function random_surface_spins(geometry::FixedGeometry, bounding_box::BoundingBox, volume_density::Number; nsequences=1, kwargs...)
-    pool = isempty(geometry.molecular_pools.bound) ? nothing : first(geometry.molecular_pools.bound)
-    spins = Spin{nsequences, static_vector_type(nsequences){SpinOrientation}, Union{Nothing, Reflection}, Nothing, Nothing, typeof(pool)}[]
-    positions, intersections = random_surface_positions(geometry, bounding_box, volume_density)
-    !isempty(positions) && isempty(geometry.molecular_pools.bound) && throw(ArgumentError(
-        "Cannot create bound spins without a configured bound pool",
-    ))
-    for (position, intersection) in zip(positions, intersections)
-        use_normal = intersection.normal
-        direction = Random.randn(SVector{3, Float64})
-        if direction ⋅ use_normal < 0
-            direction = - direction
+    spins = Spin{nsequences}[]
+    for pool in geometry.molecular_pools.bound
+        positions, intersections = random_surface_positions(
+            geometry, pool, bounding_box, volume_density,
+        )
+        for (position, intersection) in zip(positions, intersections)
+            use_normal = intersection.normal
+            direction = Random.randn(SVector{3, Float64})
+            if direction ⋅ use_normal < 0
+                direction = - direction
+            end
+            displacement = norm(direction)
+            reflection = Reflection(intersection, -direction, displacement, 0., 0.)
+            push!(spins, Spin(; position=position, reflection, pool, nsequences, kwargs...))
         end
-        displacement = norm(direction)
-        reflection = Reflection(intersection, -direction, displacement, 0., 0.)
-        push!(spins, Spin(; position=position, reflection=reflection, pool, nsequences=nsequences, kwargs...))
     end
     return spins
 end

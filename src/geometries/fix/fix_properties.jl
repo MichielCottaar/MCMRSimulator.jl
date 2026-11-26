@@ -3,7 +3,7 @@ module FixProperties
 import ...User.Obstructions: Walls, Cylinders, Spheres, FiniteCylinders, Annuli, Mesh, isglobal
 import ...User.Obstructions.ObstructionGroups: geometry_id
 import ...User.SplitMesh: components
-import ...Internal.Properties: GeometryProperties, GeometryLeafProperties, GeometryVectorProperties, GeometryTupleProperties, GeometryPoolProperties, geometry_id_properties
+import ...Internal.Properties: GeometryProperties, GeometryLeafProperties, GeometryVectorProperties, GeometryTupleProperties, GeometryPoolProperties, geometry_id_properties, select_pool_tree
 import ....MolecularPoolsConfig: FixedMolecularPools, FixedFreePool, FixedBoundPool
 import ...User.Obstructions.Fields: value_for_pool
 import StaticArrays: SVector
@@ -108,18 +108,6 @@ function _pool_tree(pools, make_child, default_child; family=:either, free_count
         first(children) : GeometryPoolProperties(children; family, free_count)
 end
 
-function _select_pool_tree(tree::GeometryPoolProperties{S, P, F, NF}, pool) where {S, P, F, NF}
-    index = F === :both && pool isa FixedBoundPool ? NF + pool_index(pool) : pool_index(pool)
-    _select_pool_tree(tree.properties[index], pool)
-end
-_select_pool_tree(tree::GeometryVectorProperties, pool) = GeometryVectorProperties([
-    _select_pool_tree(child, pool) for child in tree.properties
-])
-_select_pool_tree(tree::GeometryTupleProperties, pool) = GeometryTupleProperties(Tuple(
-    _select_pool_tree(child, pool) for child in tree.properties
-))
-_select_pool_tree(tree::GeometryProperties, pool) = tree
-
 function _pool_family(field_name::Symbol, category::Symbol)
     field_name === :geometry_id && return nothing
     if category in (:inside, :inner_volume, :outer_volume)
@@ -138,7 +126,7 @@ function pool_vector_properties(children, pools::FixedMolecularPools, family)
     isempty(family_pools) && return GeometryVectorProperties(children)
     _pool_tree(
         family_pools,
-        pool -> GeometryVectorProperties([_select_pool_tree(child, pool) for child in children]),
+        pool -> GeometryVectorProperties([select_pool_tree(child, pool) for child in children]),
         () -> GeometryVectorProperties(children),
         ; family, free_count=length(pools.free),
     )
@@ -565,8 +553,8 @@ function _annulus_volume_property(group, field::Symbol, pools::FixedMolecularPoo
         inner = _pair_property_tree(group, field, :inner_volume, pools.free, pools.free, 0.; diagonal_zero=true)
         outer = _pair_property_tree(group, field, :outer_volume, pools.free, pools.free, 0.; diagonal_zero=true)
         return _pool_tree(pools.free, pool -> begin
-            inner_tree = _select_pool_tree(inner, pool)
-            outer_tree = _select_pool_tree(outer, pool)
+            inner_tree = select_pool_tree(inner, pool)
+            outer_tree = select_pool_tree(outer, pool)
             GeometryTupleProperties((_subtract_property_trees(inner_tree, outer_tree), outer_tree))
         end, () -> GeometryTupleProperties((inner, outer)))
     end

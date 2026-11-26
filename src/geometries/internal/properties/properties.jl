@@ -3,6 +3,8 @@ module Properties
 
 import ....MolecularPoolsConfig: FixedPool, FixedFreePool, FixedBoundPool
 
+export select_pool_tree
+
 """
 MRI properties assigned to obstructions or groups of obstructions of type `S`.
 """
@@ -105,6 +107,18 @@ function get_value(properties::GeometryPoolProperties, index::Tuple, pool::Fixed
     value, consumed = get_value(properties.properties[pool_index], index, pool)
     value, (pool_index, consumed...)
 end
+
+"""Select the property-tree branch for `pool`, wherever pool nodes occur."""
+function select_pool_tree(properties::GeometryPoolProperties, pool::FixedPool)
+    pool_index = _pool_property_index(properties, pool)
+    select_pool_tree(properties.properties[pool_index], pool)
+end
+select_pool_tree(properties::GeometryVectorProperties, pool::FixedPool) =
+    GeometryVectorProperties([select_pool_tree(child, pool) for child in properties.properties])
+select_pool_tree(properties::GeometryTupleProperties, pool::FixedPool) =
+    GeometryTupleProperties(Tuple(select_pool_tree(child, pool) for child in properties.properties))
+select_pool_tree(properties::GeometryLeafProperties, ::FixedPool) = properties
+select_pool_tree(properties::GeometryProperties, ::FixedPool) = properties
 
 get_value(::GeometryPoolProperties, ::Tuple, ::Nothing) = throw(ArgumentError(
     "a fixed pool is required to look up pool-indexed geometry properties",

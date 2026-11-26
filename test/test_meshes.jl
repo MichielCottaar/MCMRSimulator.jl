@@ -58,6 +58,7 @@ end
     )
     positions, intersections = mr.Geometries.Internal.random_surface_positions(
         geometry,
+        first(geometry.molecular_pools.bound),
         bounding_box,
         volume_density,
     )
