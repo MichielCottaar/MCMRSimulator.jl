@@ -1,34 +1,108 @@
 @testset "test_transfer.jl" begin
-@testset "Magnetisation transfer uses local free-pool properties" begin
+@testset "Sticking rate coefficient uses local free-pool properties" begin
     surface_density = 0.7
     dwell_time = 0.4
     global_diffusivity = 1.2
     relative_diffusivity = 0.25
     local_diffusivity = global_diffusivity * relative_diffusivity
     local_volume_density = 2.5
-    timestep = 0.07
-    expected = 1 - exp(
-        -sqrt(π * timestep / local_diffusivity) *
-        surface_density / (2 * dwell_time * local_volume_density),
-    )
-    @test mr.Geometries.Internal.stick_probability(
+    expected = surface_density * sqrt(π) /
+        (2 * dwell_time * local_volume_density * sqrt(local_diffusivity))
+    @test mr.Geometries.Internal.stick_rate_coefficient(
         surface_density,
         dwell_time,
         local_diffusivity,
-        timestep,
         local_volume_density,
     ) ≈ expected
 
-    legacy_expected = 1 - exp(-sqrt(π * timestep / global_diffusivity) * surface_density / (2 * dwell_time))
-    @test mr.Geometries.Internal.stick_probability(
-        surface_density, dwell_time, global_diffusivity, timestep,
+    legacy_expected = surface_density * sqrt(π) /
+        (2 * dwell_time * sqrt(global_diffusivity))
+    @test mr.Geometries.Internal.stick_rate_coefficient(
+        surface_density, dwell_time, global_diffusivity, 1.,
     ) ≈ legacy_expected
 
-    @test mr.Geometries.Internal.stick_probability(0., 1., 0., timestep, 0.) == 0.
-    @test mr.Geometries.Internal.stick_probability(1., Inf, 0., timestep, 0.) == 0.
-    @test_throws ArgumentError mr.Geometries.Internal.stick_probability(1., 1., 0., timestep, 1.)
-    @test_throws ArgumentError mr.Geometries.Internal.stick_probability(1., 1., 1., timestep, 0.)
-    @test_throws ErrorException mr.Geometries.Internal.stick_probability(1., 0., 1., timestep, 1.)
+    @test mr.Geometries.Internal.stick_rate_coefficient(0., 1., 0., 0.) == 0.
+    @test mr.Geometries.Internal.stick_rate_coefficient(1., Inf, 0., 0.) == 0.
+    @test_throws ArgumentError mr.Geometries.Internal.stick_rate_coefficient(1., 1., 0., 1.)
+    @test_throws ArgumentError mr.Geometries.Internal.stick_rate_coefficient(1., 1., 1., 0.)
+    @test_throws ErrorException mr.Geometries.Internal.stick_rate_coefficient(1., 0., 1., 1.)
+end
+
+@testset "Infinite-dwell pools do not perturb existing exchange" begin
+    free_definition = mr.FreePool(:free)
+    bound_definition = mr.BoundPool(:bound; surface_density=1.)
+    legacy_pools = mr.MolecularPools(
+        free=[free_definition], bound=[bound_definition], dwell_time=0.5,
+    )
+    extended_pools = mr.MolecularPools(
+        free=[free_definition],
+        bound=[bound_definition, mr.BoundPool(:dormant; surface_density=10.)],
+        dwell_time=reshape([0.5, Inf], 1, 2),
+    )
+    geometry = mr.Spheres(radius=1.)
+    legacy_geometry = mr.fix(geometry, legacy_pools; diffusivity=1.)
+    extended_geometry = mr.fix(geometry, extended_pools; diffusivity=1.)
+
+    function sample_collision(fixed_geometry)
+        positions, intersections = mr.Geometries.Internal.random_surface_positions(
+            fixed_geometry,
+            first(fixed_geometry.molecular_pools.bound),
+            mr.BoundingBox(2.),
+            5.,
+        )
+        position, intersection = first(zip(positions, intersections))
+        inside = mr.Geometries.Internal.isinside_fixed(
+            fixed_geometry, position, intersection,
+        )
+        inside, intersection
+    end
+    legacy_inside, legacy_collision = sample_collision(legacy_geometry)
+    extended_inside, extended_collision = sample_collision(extended_geometry)
+
+    legacy_free = first(legacy_geometry.molecular_pools.free)
+    extended_free = first(extended_geometry.molecular_pools.free)
+    legacy_simulation = (geometry=legacy_geometry,)
+    extended_simulation = (geometry=extended_geometry,)
+    for seed in 1:10
+        Random.seed!(seed)
+        legacy_choice = mr.Evolve._adsorbed_pool(
+            legacy_free, legacy_inside, legacy_collision, legacy_simulation, 0.1, 1.,
+        )
+        legacy_next_random = rand()
+
+        Random.seed!(seed)
+        extended_choice = mr.Evolve._adsorbed_pool(
+            extended_free, extended_inside, extended_collision, extended_simulation, 0.1, 1.,
+        )
+        extended_next_random = rand()
+
+        @test (isnothing(legacy_choice) ? nothing : legacy_choice.name) ==
+            (isnothing(extended_choice) ? nothing : extended_choice.name)
+        @test legacy_next_random == extended_next_random
+        if !isnothing(extended_choice)
+            @test extended_choice.name === :bound
+        end
+    end
+
+    evolve = mr.Evolve
+    Random.seed!(1234)
+    legacy_residence = evolve._bound_residence_time([0.5])
+    legacy_next_random = rand()
+    Random.seed!(1234)
+    extended_residence = evolve._bound_residence_time([0.5, Inf])
+    extended_next_random = rand()
+    @test legacy_residence ≈ extended_residence
+    @test legacy_next_random == extended_next_random
+    @test evolve._select_release_pool([0.5, Inf]) == 1
+    @test evolve._select_rate_channel([2., 0.]) == 1
+    @test_throws ArgumentError evolve._select_rate_channel(Float64[])
+    @test_throws ArgumentError evolve._select_rate_channel([0., 0.])
+    @test_throws ArgumentError evolve._select_rate_channel([1., NaN])
+    @test evolve._select_rate_channel([1e308, 1e308]) in (1, 2)
+
+    Random.seed!(4567)
+    release_to_first = count(_ -> evolve._select_release_pool([1., 3.]) == 1, 1:10_000)
+    @test release_to_first / 10_000 ≈ 0.75 atol=0.02
 end
 
 @testset "Generate stuck particles" begin

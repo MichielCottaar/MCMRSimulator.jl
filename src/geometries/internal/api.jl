@@ -29,7 +29,7 @@ export FixedGeometry, Intersection, flip, IsInside, collision_normal,
     is_liminal,
     tortuosity_tensor,
     volume, surface,
-    permeability_probability, max_directional_permeability_probability, stick_probability,
+    permeability_probability, max_directional_permeability_probability,
     maximum_relative_diffusivity,
     susceptibility_off_resonance, off_resonance_gradient
 
@@ -547,30 +547,6 @@ function stick_rate_coefficient(surface_density, dwell_time, diffusivity, volume
 
     surface_density * sqrt(π) /
         (2 * dwell_time * volume_density * sqrt(diffusivity))
-end
-
-"""
-    stick_probability(surface_density, dwell_time, diffusivity, timestep[, volume_density=1.])
-
-Compute the probability of sticking during a timestep from the surface density,
-dwell time, local free-pool diffusivity, and local volume density.
-"""
-function stick_probability(
-    surface_density::Number,
-    dwell_time::Number,
-    diffusivity::Number,
-    timestep::Number,
-    volume_density::Number=1.,
-)
-    coefficient = stick_rate_coefficient(
-        surface_density, dwell_time, diffusivity, volume_density,
-    )
-    probability = -expm1(-coefficient * sqrt(timestep))
-    probability > 1 && throw(ArgumentError(
-        "Magnetisation-transfer sticking probability exceeds 1; " *
-        "the timestep is too large to model magnetisation transfer accurately.",
-    ))
-    probability
 end
 
 """Return the largest timestep permitted by local-pool surface-sticking constraints."""

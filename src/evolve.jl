@@ -21,7 +21,7 @@ import ..Reflections: Reflection, possible_reflection_types, previous_hit, direc
 import ..MolecularPoolsConfig: FixedPool, FixedFreePool, FixedBoundPool
 import ..Geometries.Internal: Intersection, detect_intersection, permeability_probability,
     FixedGeometry, to_inside_index, is_liminal, tortuosity_transform, IsInside,
-    stick_probability
+    stick_rate_coefficient
 import ..Geometries.Internal: update_property_indices!
 
 function _update_isinside!(spin::Spin, reflection::Reflection, geometry::FixedGeometry)
@@ -716,14 +716,16 @@ function _advance_bound!(spin, pool::P, reflection::R, simulation, parts, B0s,
                          fraction, budget, history) where {P<:FixedBoundPool, R<:Reflection}
     budget <= 0 && return _exhaust_step!(spin)
     inside = IsInside(spin.isinside, spin.property_indices)
-    residence = -log(rand()) * first(dwell_time_from_bound(
+    dwell_times = dwell_time_from_bound(
         pool, simulation.geometry, inside, previous_hit(reflection),
-    )) / parts.duration
+    )
+    residence = _bound_residence_time(dwell_times) / parts.duration
     relax!(spin, pool, reflection.inside, simulation, parts, fraction,
            min(1., fraction + residence), B0s)
     fraction += residence
     fraction >= 1 && return nothing
-    free_pool = first(simulation.geometry.molecular_pools.free)
+    free_pool_index = _select_release_pool(dwell_times)
+    free_pool = simulation.geometry.molecular_pools.free[free_pool_index]
     spin.pool = free_pool
     spin.reflection = nothing
     inside = IsInside(spin.isinside, spin.property_indices)
@@ -735,6 +737,44 @@ function _advance_bound!(spin, pool::P, reflection::R, simulation, parts, B0s,
 end
 
 _exhaust_step!(spin) = (spin.status = :stuck; nothing)
+
+"""Sample exponential release time from the competing free-pool channels."""
+function _bound_residence_time(dwell_times)
+    isempty(dwell_times) && return Inf
+    any(iszero, dwell_times) && return 0.
+    total_rate = sum(dwell_time -> isinf(dwell_time) ? 0. : inv(dwell_time), dwell_times)
+    iszero(total_rate) && return Inf
+    -log(rand()) / total_rate
+end
+
+"""Select a channel in proportion to its positive rate, ignoring zero-rate pools."""
+function _select_rate_channel(rates)
+    isempty(rates) && throw(ArgumentError("cannot select from an empty set of rates"))
+    all(rate -> rate >= 0 && !isnan(rate), rates) || throw(ArgumentError(
+        "channel rates must be nonnegative and not NaN",
+    ))
+    max_rate = maximum(rates)
+    iszero(max_rate) && throw(ArgumentError("cannot select a channel when all rates are zero"))
+    if isinf(max_rate)
+        infinite_channels = findall(isinf, rates)
+        return length(infinite_channels) == 1 ? only(infinite_channels) : rand(infinite_channels)
+    end
+    total_rate = sum(rates)
+    threshold = rand() * total_rate
+    cumulative = 0.
+    for (channel, channel_rate) in enumerate(rates)
+        cumulative += channel_rate
+        threshold < cumulative && return channel
+    end
+    error("failed to select a positive-rate channel")
+end
+
+function _select_release_pool(dwell_times)
+    rates = map(dwell_times) do dwell_time
+        iszero(dwell_time) ? Inf : isinf(dwell_time) ? 0. : inv(dwell_time)
+    end
+    _select_rate_channel(rates)
+end
 
 # The first collision specializes the loop on its concrete reflection type.
 # Subsequent collisions stay iterative unless that type actually changes.
@@ -814,15 +854,25 @@ end
 
 function _adsorbed_pool(pool::P, inside::I, collision::C, simulation, timestep, diffusivity
 ) where {P<:FixedFreePool, I, C<:Intersection}
-    isempty(simulation.geometry.molecular_pools.bound) && return nothing
-    bound_pool = first(simulation.geometry.molecular_pools.bound)
-    density = surface_density(bound_pool, simulation.geometry, inside, collision)
-    if !iszero(density) && rand() < stick_probability(density,
-        first(dwell_time_from_free(pool, simulation.geometry, inside, collision)),
-        diffusivity, timestep, volume_density(pool, simulation.geometry, inside))
-        return bound_pool
+    bound_pools = simulation.geometry.molecular_pools.bound
+    isempty(bound_pools) && return nothing
+    dwell_times = dwell_time_from_free(pool, simulation.geometry, inside, collision)
+    local_volume_density = volume_density(pool, simulation.geometry, inside)
+    rates = map(enumerate(bound_pools)) do (index, bound_pool)
+        density = surface_density(bound_pool, simulation.geometry, inside, collision)
+        stick_rate_coefficient(
+            density, dwell_times[index], diffusivity, local_volume_density,
+        )
     end
-    nothing
+    total_rate = sum(rates)
+    iszero(total_rate) && return nothing
+    probability = -expm1(-total_rate * sqrt(timestep))
+    probability > 1 && throw(ArgumentError(
+        "Magnetisation-transfer sticking probability exceeds 1; " *
+        "the timestep is too large to model magnetisation transfer accurately.",
+    ))
+    rand() < probability || return nothing
+    bound_pools[_select_rate_channel(rates)]
 end
 
 """
