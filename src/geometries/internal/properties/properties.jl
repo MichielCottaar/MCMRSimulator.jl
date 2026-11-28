@@ -207,7 +207,46 @@ end
 prod_values(properties::GeometryProperties, indices, pool::Union{Nothing, FixedPool}) =
     _combine_values(*, one(eltype(properties)), properties, indices, pool)
 
-function _all_property_values(properties::Tuple)
+function _pool_for_tree(properties::GeometryPoolProperties, pool::FixedPool)
+    pool
+end
+
+function _pool_for_tree(properties::GeometryPoolProperties, pools::NamedTuple)
+    if properties.family === :free
+        hasproperty(pools, :free) || throw(ArgumentError(
+            "pool context is missing the free-pool selector",
+        ))
+        pool = getproperty(pools, :free)
+        pool isa FixedFreePool || throw(ArgumentError(
+            "pool.free must be a FixedFreePool",
+        ))
+        return pool
+    elseif properties.family === :bound
+        hasproperty(pools, :bound) || throw(ArgumentError(
+            "pool context is missing the bound-pool selector",
+        ))
+        pool = getproperty(pools, :bound)
+        pool isa FixedBoundPool || throw(ArgumentError(
+            "pool.bound must be a FixedBoundPool",
+        ))
+        return pool
+    end
+    throw(ArgumentError(
+        "pool context must provide the matching free or bound pool; " *
+        "a single FixedPool is required for $(properties.family)-family properties",
+    ))
+end
+
+function _all_property_values(properties::Tuple, pool=nothing)
+    if !isnothing(pool) && any(property -> property isa GeometryPoolProperties, properties)
+        return _all_property_values(Tuple(
+            property isa GeometryPoolProperties ?
+                property.properties[_pool_property_index(property, _pool_for_tree(property, pool))] :
+                property
+            for property in properties
+        ), pool)
+    end
+
     all(property -> property isa GeometryLeafProperties, properties) && return (
         length(properties) == 1 ? properties[1].value : Tuple(property.value for property in properties)
         for _ in 1:1
@@ -229,7 +268,7 @@ function _all_property_values(properties::Tuple)
                 _all_property_values(Tuple(
                     property isa GeometryLeafProperties ? property : property.properties[index]
                     for property in properties
-                ))
+                ), pool)
                 for index in 1:length_properties
             ),
         )
@@ -245,7 +284,7 @@ function _all_property_values(properties::Tuple)
                 _all_property_values(Tuple(
                     property isa GeometryLeafProperties ? property : property.properties[index]
                     for property in properties
-                ))
+                ), pool)
                 for index in 1:length_properties
             ),
         )
@@ -261,7 +300,7 @@ function _all_property_values(properties::Tuple)
                 _all_property_values(Tuple(
                     property isa GeometryLeafProperties ? property : property.properties[index]
                     for property in properties
-                ))
+                ), pool)
                 for index in 1:length_properties
             ),
         )
@@ -271,17 +310,21 @@ function _all_property_values(properties::Tuple)
 end
 
 """
-    all_property_values(properties...)
+    all_property_values(properties...; pool=nothing)
 
-Iterate over all scalar values in one or more nested geometry properties. Scalar
-leaves broadcast over nested properties, while non-leaf structures must match.
+Iterate over all values in one or more nested geometry properties. Scalar leaves
+broadcast over nested properties, while non-leaf structures must match. When
+`pool` is a `FixedPool`, pool branches at every depth are selected for that pool.
+Alternatively, `pool=(free=..., bound=...)` selects each family independently.
+Properties in a `:both` pool tree require one explicit `FixedPool` because the
+named-tuple form does not identify which branch to select.
 """
-function all_property_values(properties::GeometryProperties...)
+function all_property_values(properties::GeometryProperties...; pool=nothing)
     isempty(properties) && throw(ArgumentError("at least one property is required"))
-    _all_property_values(properties)
+    (isnothing(pool) || pool isa FixedPool || pool isa NamedTuple) || throw(ArgumentError(
+        "pool must be nothing, a FixedPool, or a named tuple of free and bound pools",
+    ))
+    _all_property_values(properties, pool)
 end
-
-all_property_values(properties::GeometryPoolProperties) =
-    Iterators.flatten(all_property_values(property) for property in properties.properties)
 
 end
