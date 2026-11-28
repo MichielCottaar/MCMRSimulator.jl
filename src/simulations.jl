@@ -27,7 +27,7 @@ Defines the setup of the simulation and stores the output of the run.
 ## General parameters:
 - `sequences`: One or more sequences. During the spin random walk the simulation will keep track of the spin magnetisations for all of the provided sequences. Sequences can be filenames of `pulseq` files or `KomaMRIFiles.Sequence` objects.
 - `geometry`: Set of obstructions, which can be used to restrict the diffusion, produce off-resonance fields, alter the local T1/T2 relaxation, and as sources of magnetisation transfer.
-- `diffusivity`: Rate of the random motion of the spins in um^2/ms (default: 3).
+- `diffusivity`: Fallback rate of the random motion in μm²/ms for free pools that do not specify their own value (default: 3). Within the geometry this can be reduced by setting `relative_diffusivity`.
 - `verbose`: set to false to silence descriptions of the simulation parameters (default: true).
 - `debug`: set to true to collect diagnostics from debug-enabled intersection grids (default: false).
 
@@ -36,11 +36,11 @@ These parameters determine the evolution and relaxation of the spin magnetisatio
 - `R1`/`T1`: sets the longitudinal relaxation rate (R1 in kHz) or relaxation time (T1=1/R1 in ms). This determines how fast the longitudinal magnetisation returns to its equilibrium value of 1.
 - `R2`/`T2`: sets the transverse relaxation rate (R2 in kHz) or relaxation time (T2=1/R2 in ms). This determines how fast the transverse magnetisation is lost.
 - `off_resonance`: Size of the off-resonance field in this voxel in kHz.
-These MRI properties can be overriden for spins inside the [`ObstructionGroup`](@ref) objects of the `geometry`.
+These MRI properties can be overriden for specific pools and/or inside specific components in the geometr.y
 
 ## Collision parameters
-These parameters determine how parameters behave when hitting the [`ObstructionGroup`](@ref) objects of the `geometry`.
-They can be overriden for individual objects for each [`ObstructionGroup`](@ref).
+These parameters determine how parameters behave when hitting the `geometry`.
+They can be overriden for individual pools and/or objects.
 - `MT_fraction`: the fraction of magnetisation transfered between the obstruction and the water spin at each collision.
 - `permeability`: the rate of spins passing through the surface in arbitrary units (set to infinity for fully permeable surface).
 - `surface_density`: Density of spins stuck on the surface relative to the volume density of hte free water.
@@ -62,14 +62,12 @@ To run a [`Snapshot`](@ref) of spins through the simulations you can use one of 
 struct Simulation{N, NG, G<:FixedGeometry}
     # N sequences, datatype T
     sequences :: Vector{SequenceWaveform}
-    diffusivity :: Float64
     geometry :: G
     timestep :: TimeStep
     flatten::Bool
     verbose::Bool
     function Simulation(
         sequences::Vector,
-        diffusivity::Float64,
         geometry::FixedGeometry,
         timestep::TimeStep,
         flatten::Bool,
@@ -79,7 +77,6 @@ struct Simulation{N, NG, G<:FixedGeometry}
         nseq = length(sequence_waveforms)
         new{nseq, length(geometry), typeof(geometry)}(
             sequence_waveforms,
-            diffusivity,
             geometry,
             timestep,
             flatten,
@@ -87,6 +84,7 @@ struct Simulation{N, NG, G<:FixedGeometry}
         )
     end
 end
+
 
 spin_type(simulation::Simulation{N}, nsequences::Integer=N) where {N} =
     spin_type(simulation.geometry, Val(nsequences))
@@ -188,17 +186,15 @@ function Simulation(
     )
 
     maximum_pool_diffusivity = maximum(
-        (isnothing(pool.diffusivity) ? Float64(diffusivity) : pool.diffusivity
-         for pool in geometry.molecular_pools.free);
-        init=Float64(diffusivity),
+        (pool.diffusivity for pool in geometry.molecular_pools.free);
+        init=0.,
     )
-    if iszero(maximum_pool_diffusivity) && length(geometry) > 0
+    if iszero(maximum_pool_diffusivity) && !isempty(geometry.molecular_pools.free) && length(geometry) > 0
         @warn "Restrictive geometry will have no effect, because the diffusivity is set at zero"
     end
-    timestep = timestep isa Number ? TimeStep(timestep, Inf) : TimeStep(; verbose=verbose, diffusivity=diffusivity, geometry=geometry, timestep...)
+    timestep = timestep isa Number ? TimeStep(timestep, Inf) : TimeStep(; verbose=verbose, geometry=geometry, timestep...)
     return Simulation(
         sequences, 
-        Float64(diffusivity),
         geometry,
         timestep,
         flatten,
@@ -208,9 +204,13 @@ end
 
 function Base.show(io::IO, sim::Simulation{N}) where {N}
     seq_text = sim.flatten ? "single sequence" : "$N sequences"
+    pool_diffusivities = map(pool -> pool.diffusivity, sim.geometry.molecular_pools.free)
+    diffusivity_text = isempty(pool_diffusivities) ? "none" :
+        length(pool_diffusivities) == 1 ? repr(first(pool_diffusivities), context=io) :
+        repr(pool_diffusivities, context=io)
     print(io, "Simulation($seq_text, ")
     show(io, sim.geometry)
-    print(io, ", D=$(sim.diffusivity)um^2/ms")
+    print(io, ", D=$(diffusivity_text)um^2/ms")
     print(io, ", $(n_timesteps(sim)) time steps)")
 end
 
@@ -308,7 +308,6 @@ function _to_snapshot(spins::Snapshot{N}, simulation::Simulation{N}, bounding_bo
 end
 
 produces_off_resonance(sim::Simulation) = produces_off_resonance(sim.geometry)
-propose_times(sim::Simulation, t_start, t_end) = propose_times(sim.time_controller, t_start, t_end, sim.sequences, sim.diffusivity)
 
 
 function (prop::Property{name})(simulation::Simulation, spin::Spin) where {name}

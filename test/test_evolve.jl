@@ -105,6 +105,7 @@
         @test mr.get_sequence(mr.Spin(spin, 1), 1).pool === free_pool
 
         simulation = mr.Simulation([], geometry=fixed, diffusivity=1., verbose=false)
+        @test !hasproperty(simulation, :diffusivity)
         unconstrained = mr.Spin(nsequences=0, position=[0., 0., 0.])
         constrained_free = only(mr.Simulations._constrain_snapshot(
             mr.Snapshot([unconstrained]), simulation,

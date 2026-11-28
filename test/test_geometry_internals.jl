@@ -1662,7 +1662,7 @@ end
     @test GI.max_permeability_non_inf(fixed) == 3.0
     @test GI.max_surface_relaxivity(fixed) == 5.0
     @test GI.min_dwell_time(fixed) == 4.0
-    @test GI.max_timestep_sticking(fixed, 1.0, 0.1) ≈
+    @test GI.max_timestep_sticking(fixed, 0.1) ≈
         0.1 * log(exp(-sqrt(π) * 2.0 / 4.0 / 2))^(-2)
 
     local_pool = mr.fix(
@@ -1671,7 +1671,7 @@ end
     )
     external_coefficient = 2 * sqrt(π) / (2 * 4 * sqrt(2.))
     local_coefficient = external_coefficient / (0.5 * sqrt(0.25))
-    @test GI.max_timestep_sticking(local_pool, 2.0, 0.1) ≈
+    @test GI.max_timestep_sticking(local_pool, 0.1) ≈
         0.1 / local_coefficient^2
 
     pools_with_competing_bound = mr.MolecularPools(
@@ -1684,7 +1684,7 @@ end
     )
     competing_bound = mr.fix(mr.Spheres(radius=1.), pools_with_competing_bound; diffusivity=1.)
     total_sticking_coefficient = sqrt(π) / 4 + sqrt(π) / 8
-    @test GI.max_timestep_sticking(competing_bound, 1., 0.1) ≈
+    @test GI.max_timestep_sticking(competing_bound, 0.1) ≈
         0.1 / total_sticking_coefficient^2
     @test GI.min_dwell_time(competing_bound) == 2.
 
@@ -1694,7 +1694,7 @@ end
         dwell_time=reshape([2., Inf], 2, 1),
     )
     competing_free = mr.fix(mr.Spheres(radius=1.), pools_with_competing_free; diffusivity=1.)
-    @test GI.max_timestep_sticking(competing_free, 1., 0.1) ≈
+    @test GI.max_timestep_sticking(competing_free, 0.1) ≈
         0.1 / (sqrt(π) / 4)^2
     @test GI.min_dwell_time(competing_free) == 2.
 
@@ -1702,18 +1702,18 @@ end
         mr.Spheres(radius=1., volume_density=0.);
         diffusivity=1., surface_density=1., dwell_time=2.,
     )
-    @test_throws ArgumentError GI.max_timestep_sticking(zero_density_pool, 1.0, 0.1)
+    @test_throws ArgumentError GI.max_timestep_sticking(zero_density_pool, 0.1)
     zero_diffusivity_pool = mr.fix(
         mr.Spheres(radius=1., relative_diffusivity=0.);
         diffusivity=1., surface_density=1., dwell_time=2.,
     )
-    @test_throws ArgumentError GI.max_timestep_sticking(zero_diffusivity_pool, 1.0, 0.1)
+    @test_throws ArgumentError GI.max_timestep_sticking(zero_diffusivity_pool, 0.1)
 
     empty_fixed = mr.fix([])
     @test GI.max_permeability_non_inf(empty_fixed) == 0.0
     @test GI.max_surface_relaxivity(empty_fixed) == 0.0
     @test GI.min_dwell_time(empty_fixed) == Inf
-    @test GI.max_timestep_sticking(empty_fixed, 1.0, 0.1) == Inf
+    @test GI.max_timestep_sticking(empty_fixed, 0.1) == Inf
     @test empty_fixed.volume.R1.value == 0.0
     @test empty_fixed.volume.R2.value == 0.0
     @test empty_fixed.volume.off_resonance.value == 0.0

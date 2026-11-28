@@ -550,18 +550,21 @@ function stick_rate_coefficient(surface_density, dwell_time, diffusivity, volume
 end
 
 """Return the largest timestep permitted by local-pool surface-sticking constraints."""
-function max_timestep_sticking(geometry::FixedGeometry, diffusivity::Number, scaling)
+function max_timestep_sticking(geometry::FixedGeometry, scaling)
     max_coefficient = 0.
     isempty(geometry.molecular_pools.free) && return Inf
     isempty(geometry.molecular_pools.bound) && return Inf
     for pool in geometry.molecular_pools.free
-        pool_diffusivity = isnothing(pool.diffusivity) ? diffusivity : pool.diffusivity
+        pool_diffusivity = pool.diffusivity
         pool_density = pool.volume_density
+        dwell_time_tree = Properties.select_pool_tree(
+            geometry.surface.dwell_time_from_free, pool,
+        )
         surface_values_by_bound = map(geometry.molecular_pools.bound) do bound_pool
             collect(all_property_values(
                 geometry.surface.surface_density,
-                geometry.surface.dwell_time_from_free;
-                pool=(free=pool, bound=bound_pool),
+                dwell_time_tree;
+                pool=bound_pool,
             ))
         end
         n_surface_states = length(first(surface_values_by_bound))
