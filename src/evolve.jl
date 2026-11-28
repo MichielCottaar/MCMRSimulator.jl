@@ -842,7 +842,7 @@ function _advance_free!(spin, pool::P, inside::I, reflection::R, phit::H,
                     next_ratio, 0., 0.,
                 )
             end
-            return _advance_free!(spin, next_pool, inside, checkpoint, nothing,
+            return _advance_free!(spin, next_pool, inside, checkpoint, phit,
                 simulation, parts, B0s, next_pos, next_ratio, next_diffusivity,
                 next_fraction, budget - 1, history)
         end
