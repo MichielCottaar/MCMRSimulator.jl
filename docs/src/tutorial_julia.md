@@ -68,6 +68,28 @@ By default there is no T1 or T2 relaxation and a diffusivity of 3 um^2/ms.
 Enabling spin relaxation and diffusion requires setting the appropriate parameters in the [`Simulation`](@ref) as seen here.
 The spin relaxation rates can be different in different compartments as described [here](@ref properties).
 
+We can also define multiple molecular pools, each with its own density and MRI or diffusion properties. Here, the slower pool has a lower volume density and diffusivity than water, and a different `R2`. The water pool inherits the simulation-wide `R2` and diffusivity. See [Simulation properties](@ref properties) for more information about pools.
+```@example tutorial
+pools = MolecularPools(
+    free=(
+        water=(volume_density=1.0,),
+        slow=(volume_density=0.2, diffusivity=0.5, R2=0.025),
+    ),
+    bound=(),
+)
+pool_simulation = Simulation(
+    sequence;
+    geometry=geometry,
+    R2=0.012,
+    R1=3e-3,
+    diffusivity=2.0,
+    off_resonance=0.1,
+    molecular_pools=pools,
+)
+pool_signal = readout(pool_simulation; target_snr=1, max_spins=100)
+transverse(pool_signal; mean=true)
+```
+
 ## Simulating a cell from an SWC file
 The [SWC specification](https://swc-specification.readthedocs.io/en/latest/)
 defines a standard text format for digital reconstructions. SWC files can be
