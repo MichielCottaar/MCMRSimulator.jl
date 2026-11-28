@@ -13,7 +13,7 @@ const _volume_fields = (:R1, :R2, :off_resonance, _volume_factor_fields..., :fre
 _volume_default(field::Symbol) = field in _volume_factor_fields ? 1. : 0.
 const _surface_fields = (
     :R1, :R2, :off_resonance, :permeability, :surface_relaxivity,
-    :dwell_time, :dwell_time_from_free, :dwell_time_from_bound,
+    :dwell_time_from_free, :dwell_time_from_bound,
     :surface_density, :bound_exchange,
 )
 const _surface_fields_with_geometry_id = (_surface_fields..., :geometry_id)
@@ -315,12 +315,11 @@ function _surface_properties(
         group, :bound_exchange, category, pools.bound, pools.bound, 0.;
         indices, diagonal_zero=true,
     )
-    legacy_dwell_time = _property_node(group, :dwell_time, category, Float64(dwell_time), indices)
     selected_ids = isnothing(indices) ? geometry_ids : geometry_ids[indices]
     merge(
         NamedTuple{_surface_fields}((
             bound_values[1], bound_values[2], bound_values[3], free_values[1], free_values[2],
-            legacy_dwell_time, dwell_time_from_free, dwell_time_from_bound,
+            dwell_time_from_free, dwell_time_from_bound,
             bound_values[4], bound_exchange,
         )),
         (geometry_id=geometry_id_properties(selected_ids),),
@@ -359,7 +358,6 @@ function _zero_surface(
             pool -> GeometryLeafProperties(pool.surface_relaxivity),
             () -> GeometryLeafProperties(Float64(surface_relaxivity)),
         ),
-        dwell_time = GeometryLeafProperties(Float64(dwell_time)),
         dwell_time_from_free = _pool_tree(
             pools.free,
             pool -> GeometryLeafProperties(pool.dwell_time_from_free),

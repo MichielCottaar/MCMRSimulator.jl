@@ -552,27 +552,48 @@ end
 """Return the largest timestep permitted by local-pool surface-sticking constraints."""
 function max_timestep_sticking(geometry::FixedGeometry, diffusivity::Number, scaling)
     max_coefficient = 0.
-    surface_properties = all_property_values(
-        geometry.surface.surface_density, geometry.surface.dwell_time,
-    )
-    volume_properties = all_property_values(
-        geometry.volume.volume_density, geometry.volume.relative_diffusivity,
-    )
+    isempty(geometry.molecular_pools.free) && return Inf
+    isempty(geometry.molecular_pools.bound) && return Inf
     for pool in geometry.molecular_pools.free
         pool_diffusivity = isnothing(pool.diffusivity) ? diffusivity : pool.diffusivity
         pool_density = pool.volume_density
-        for (density, dwell) in surface_properties, (volume_density, relative_diffusivity) in volume_properties
-            # Check both the reference-water state and the pool-specific local state.
-            max_coefficient = max(
-                max_coefficient,
-                stick_rate_coefficient(density, dwell, pool_diffusivity, 1.),
-                stick_rate_coefficient(
-                    density,
-                    dwell,
-                    pool_diffusivity * relative_diffusivity,
-                    pool_density * volume_density,
-                ),
-            )
+        surface_values_by_bound = map(geometry.molecular_pools.bound) do bound_pool
+            collect(all_property_values(
+                geometry.surface.surface_density,
+                geometry.surface.dwell_time_from_free;
+                pool=(free=pool, bound=bound_pool),
+            ))
+        end
+        n_surface_states = length(first(surface_values_by_bound))
+        all(length(values) == n_surface_states for values in surface_values_by_bound) ||
+            throw(ArgumentError("pairwise surface properties do not share a geometry structure"))
+        volume_properties = collect(all_property_values(
+            geometry.volume.volume_density,
+            geometry.volume.relative_diffusivity;
+            pool=pool,
+        ))
+        for surface_index in 1:n_surface_states
+            for (volume_density_factor, relative_diffusivity) in volume_properties
+                reference_coefficient = 0.
+                local_coefficient = 0.
+                for bound_index in eachindex(geometry.molecular_pools.bound)
+                    density, dwell_times = surface_values_by_bound[bound_index][surface_index]
+                    dwell = dwell_times[bound_index]
+                    reference_coefficient += stick_rate_coefficient(
+                        density, dwell, pool_diffusivity, 1.,
+                    )
+                    local_coefficient += stick_rate_coefficient(
+                        density,
+                        dwell,
+                        pool_diffusivity * relative_diffusivity,
+                        pool_density * volume_density_factor,
+                    )
+                end
+                # Check both the reference-water state and the pool-specific local state.
+                max_coefficient = max(
+                    max_coefficient, reference_coefficient, local_coefficient,
+                )
+            end
         end
     end
     iszero(max_coefficient) && return Inf
@@ -590,17 +611,25 @@ function max_surface_relaxivity(geometry::FixedGeometry)
     maximum(all_property_values(geometry.surface.surface_relaxivity); init=0.)
 end
 
-"""Return the smallest dwell time in `geometry` when a bound pool exists."""
+"""Return the smallest effective bound-pool residence time where density is nonzero."""
 function min_dwell_time(geometry::FixedGeometry)
-    dwell_times = (
-        dwell
-        for (density, dwell) in all_property_values(
+    minimum_dwell_time = Inf
+    for pool in geometry.molecular_pools.bound
+        for (density, dwell_times) in all_property_values(
             geometry.surface.surface_density,
-            geometry.surface.dwell_time,
+            geometry.surface.dwell_time_from_bound;
+            pool,
         )
-        if !iszero(density)
-    )
-    minimum(dwell_times; init=Inf)
+            iszero(density) && continue
+            total_release_rate = sum(dwell_times) do dwell_time
+                iszero(dwell_time) ? Inf : isinf(dwell_time) ? 0. : inv(dwell_time)
+            end
+            effective_dwell_time = isinf(total_release_rate) ? 0. :
+                iszero(total_release_rate) ? Inf : inv(total_release_rate)
+            minimum_dwell_time = min(minimum_dwell_time, effective_dwell_time)
+        end
+    end
+    minimum_dwell_time
 end
 
 function tortuosity_tensor(

@@ -162,7 +162,8 @@ const fix = mr.Geometries.Fix.fix
     @test get_value(cylinder_properties.volume.R1, (2,)) == (2.0, (2,))
     @test get_value(cylinder_properties.volume.R2, (1,)) == (3.0, ())
     @test get_value(cylinder_properties.surface.permeability, (2,)) == (7.0, (2,))
-    @test get_value(cylinder_properties.surface.dwell_time, (1,)) == (8.0, ())
+    @test get_value(cylinder_properties.surface.dwell_time_from_free, (1,)) ==
+        (SVector(8.0), ())
     @test get_value(cylinder_properties.surface.surface_relaxivity, (1,)) == (9.0, ())
     @test get_value(cylinder_properties.surface.surface_density, (1,)) == (10.0, ())
 
@@ -200,7 +201,7 @@ end
     @test fixed isa mr.Geometries.Fix.FixedGeometry
     @test fixed.volume.R1.value == 2.0
     @test fixed.surface.permeability.value == 3.0
-    @test fixed.surface.dwell_time.value == 4.0
+    @test fixed.surface.dwell_time_from_free.value == SVector(4.0)
     @test fixed.surface.surface_relaxivity.value == 5.0
     @test fixed.surface.surface_density.value == 6.0
     @test fix(fixed) === fixed
@@ -264,7 +265,7 @@ end
     @test fixed_mesh.volume.R1.value == 2.0
     @test get_value(fixed_mesh.surface.permeability, (1, 2))[1] == 4.0
     @test get_value(fixed_mesh.surface.permeability, (2, 1))[1] == 6.0
-    @test get_value(fixed_mesh.surface.dwell_time, (2, 2))[1] == 4.0
+    @test get_value(fixed_mesh.surface.dwell_time_from_free, (2, 2))[1] == SVector(4.0)
     @test get_value(fixed_mesh.surface.surface_relaxivity, (1, 2))[1] == 5.0
     @test get_value(fixed_mesh.surface.surface_density, (2, 2))[1] == 6.0
 

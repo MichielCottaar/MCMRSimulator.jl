@@ -1674,6 +1674,30 @@ end
     @test GI.max_timestep_sticking(local_pool, 2.0, 0.1) ≈
         0.1 / local_coefficient^2
 
+    pools_with_competing_bound = mr.MolecularPools(
+        free=[mr.FreePool(:free)],
+        bound=[
+            mr.BoundPool(:bound_a; surface_density=1.),
+            mr.BoundPool(:bound_b; surface_density=1.),
+        ],
+        dwell_time=reshape([2., 4.], 1, 2),
+    )
+    competing_bound = mr.fix(mr.Spheres(radius=1.), pools_with_competing_bound; diffusivity=1.)
+    total_sticking_coefficient = sqrt(π) / 4 + sqrt(π) / 8
+    @test GI.max_timestep_sticking(competing_bound, 1., 0.1) ≈
+        0.1 / total_sticking_coefficient^2
+    @test GI.min_dwell_time(competing_bound) == 2.
+
+    pools_with_competing_free = mr.MolecularPools(
+        free=[mr.FreePool(:free_a), mr.FreePool(:free_b)],
+        bound=[mr.BoundPool(:bound; surface_density=1.)],
+        dwell_time=reshape([2., Inf], 2, 1),
+    )
+    competing_free = mr.fix(mr.Spheres(radius=1.), pools_with_competing_free; diffusivity=1.)
+    @test GI.max_timestep_sticking(competing_free, 1., 0.1) ≈
+        0.1 / (sqrt(π) / 4)^2
+    @test GI.min_dwell_time(competing_free) == 2.
+
     zero_density_pool = mr.fix(
         mr.Spheres(radius=1., volume_density=0.);
         diffusivity=1., surface_density=1., dwell_time=2.,
@@ -1694,12 +1718,12 @@ end
     @test empty_fixed.volume.R2.value == 0.0
     @test empty_fixed.volume.off_resonance.value == 0.0
     @test empty_fixed.surface.permeability.value == 0.0
-    @test empty_fixed.surface.dwell_time.value == 0.0
+    @test empty_fixed.surface.dwell_time_from_free.value == SVector(0.0)
     @test empty_fixed.surface.surface_relaxivity.value == 0.0
     @test empty_fixed.surface.surface_density.value == 0.0
     configured_empty = mr.fix([]; permeability=1.0, dwell_time=2.0, surface_relaxivity=3.0, surface_density=4.0)
     @test configured_empty.surface.permeability.value == 1.0
-    @test configured_empty.surface.dwell_time.value == 2.0
+    @test configured_empty.surface.dwell_time_from_free.value == SVector(2.0)
     @test configured_empty.surface.surface_relaxivity.value == 3.0
     @test configured_empty.surface.surface_density.value == 4.0
 
