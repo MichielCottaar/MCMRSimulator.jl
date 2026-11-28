@@ -9,12 +9,14 @@ import ..Geometries.Internal: FixedGeometry, Intersection, bound_intersection_ty
     Reflection
 
 State carried by a spin while it is reflecting from or bound to a surface.
+`Reflection{Nothing}` is a local movement checkpoint for free-to-free pool
+exchange; it records the same movement history without a surface intersection.
 
 `diffusivity_time_moved` is the accumulated sum of diffusivity times free-motion
 duration, and `distance_moved` is the corresponding accumulated physical path
 length. Time spent bound to the surface contributes to neither value.
 """
-struct Reflection{I<:Intersection}
+struct Reflection{I<:Union{Nothing, Intersection}}
     intersection::I
     inside::Bool
     direction::SVector{3, Float64}

@@ -147,6 +147,85 @@
         @test moving_spin.pool isa mr.MolecularPoolsConfig.FixedFreePool{1}
     end
 
+    @testset "Same-family pool exchange" begin
+        duration = 0.2
+        rate = 3.
+        parts = mr.SequenceParts.MultSequencePart(
+            duration, mr.SequenceParts.SequencePart[],
+            mr.SequenceParts.InstantSequencePart{SVector{0}}([]),
+        )
+        B0s = SVector{0, Float64}()
+        nspins = 4000
+        expected_fraction = (1 - exp(-2rate * duration)) / 2
+        free_pools = mr.MolecularPools(
+            free=[mr.FreePool(:a), mr.FreePool(:b)], bound=[], free_exchange=rate,
+        )
+        free_geometry = mr.fix([], free_pools)
+        free_simulation = mr.Simulation([], geometry=free_geometry, timestep=duration, verbose=false)
+        initial_free_pool = first(free_geometry.molecular_pools.free)
+        Random.seed!(9821)
+        free_spins = mr.Simulations._constrain_snapshot(mr.Snapshot([
+            mr.Spin(nsequences=0, pool=initial_free_pool) for _ in 1:nspins
+        ]), free_simulation)
+        for spin in free_spins
+            mr.Evolve.draw_step!(spin, free_simulation, parts, B0s)
+        end
+        @test count(spin -> spin.pool.name === :b, free_spins) / nspins ≈ expected_fraction atol=0.025
+        @test all(spin -> spin.status === :valid && !mr.stuck(spin), free_spins)
+        @test all(spin -> all(isfinite, spin.position), free_spins)
+
+        # With unchanged diffusivity an exchange checkpoint must preserve the
+        # original movement direction and sampled endpoint.
+        target = SVector(0.4, -0.2, 0.1)
+        found_exchange = false
+        for seed in 1:20
+            spin = only(mr.Simulations._constrain_snapshot(mr.Snapshot([
+                mr.Spin(nsequences=0, pool=initial_free_pool, rng=mr.FixedXoshiro(seed)),
+            ]), free_simulation))
+            history = mr.Evolve.draw_step!(spin, free_simulation, parts, B0s, target)
+            @test spin.position ≈ target
+            found_exchange |= length(history) > 2
+        end
+        @test found_exchange
+
+        immobile_geometry = mr.fix([], mr.MolecularPools(
+            free=[mr.FreePool(:a; diffusivity=0.), mr.FreePool(:b; diffusivity=0.)],
+            bound=[], free_exchange=rate,
+        ))
+        immobile_simulation = mr.Simulation([], geometry=immobile_geometry, timestep=duration, verbose=false)
+        immobile = only(mr.Simulations._constrain_snapshot(mr.Snapshot([
+            mr.Spin(nsequences=0, pool=first(immobile_geometry.molecular_pools.free), rng=mr.FixedXoshiro(7)),
+        ]), immobile_simulation))
+        mr.Evolve.draw_step!(immobile, immobile_simulation, parts, B0s)
+        @test immobile.position == zero(SVector{3, Float64})
+        @test immobile.status === :valid
+
+        bound_pools = mr.MolecularPools(
+            free=[], bound=[mr.BoundPool(:a; surface_density=1.), mr.BoundPool(:b; surface_density=1.)],
+            bound_exchange=rate,
+        )
+        bound_geometry = mr.fix(mr.Spheres(radius=1.), bound_pools)
+        bound_simulation = mr.Simulation([], geometry=bound_geometry, timestep=duration, verbose=false)
+        samples = mr.spin_sampling(bound_geometry, mr.BoundingBox(2.), 10.)
+        initial_bound = first(filter(spin -> spin.pool.name === :a, samples))
+        bound_spins = [deepcopy(initial_bound) for _ in 1:nspins]
+        for spin in bound_spins
+            spin.rng = mr.FixedXoshiro()
+            mr.Evolve.draw_step!(spin, bound_simulation, parts, B0s)
+        end
+        @test count(spin -> spin.pool.name === :b, bound_spins) / nspins ≈ expected_fraction atol=0.025
+        @test all(spin -> spin.position == initial_bound.position && mr.stuck(spin), bound_spins)
+
+        Random.seed!(4231)
+        @test mr.Evolve._exchange_time(SVector(0., 0.)) == Inf
+        next_random = rand()
+        Random.seed!(4231)
+        @test rand() == next_random
+        checkpoint = mr.Reflections.Reflection{Nothing}(nothing, false, SVector(1., 0., 0.), 1., 0.1, 0.1)
+        @test !mr.Reflections.has_intersection(checkpoint)
+        @test isnothing(mr.Reflections.previous_hit(checkpoint))
+    end
+
     @testset "Sorted property-index cache" begin
         internal = mr.Geometries.Internal
         geometry = mr.Spheres(

@@ -15,7 +15,8 @@ import ..Spins: @spin_rng, Spin, Snapshot, stuck, SpinOrientationSum, get_sequen
 import ..Simulations: Simulation, _to_snapshot, spin_type
 import ..Relax: relax!
 import ..Properties: diffusivity, volume_density, surface_density,
-    dwell_time_from_free, dwell_time_from_bound, surface_relaxivity, permeability
+    dwell_time_from_free, dwell_time_from_bound, surface_relaxivity, permeability,
+    free_exchange, bound_exchange
 import ..Subsets: Subset, get_subset
 import ..Reflections: Reflection, possible_reflection_types, previous_hit, direction
 import ..MolecularPoolsConfig: FixedPool, FixedFreePool, FixedBoundPool
@@ -720,6 +721,16 @@ function _advance_bound!(spin, pool::P, reflection::R, simulation, parts, B0s,
         pool, simulation.geometry, inside, previous_hit(reflection),
     )
     residence = _bound_residence_time(dwell_times) / parts.duration
+    exchange_rates = bound_exchange(pool, simulation.geometry, inside, previous_hit(reflection))
+    exchange_fraction = _exchange_time(exchange_rates) / parts.duration
+    if exchange_fraction < residence && fraction + exchange_fraction < 1
+        next_fraction = fraction + exchange_fraction
+        relax!(spin, pool, reflection.inside, simulation, parts, fraction, next_fraction, B0s)
+        next_pool = simulation.geometry.molecular_pools.bound[_select_rate_channel(exchange_rates)]
+        spin.pool = next_pool
+        return _advance_bound!(spin, next_pool, reflection, simulation, parts, B0s,
+                               next_fraction, budget - 1, history)
+    end
     relax!(spin, pool, reflection.inside, simulation, parts, fraction,
            min(1., fraction + residence), B0s)
     fraction += residence
@@ -737,6 +748,12 @@ function _advance_bound!(spin, pool::P, reflection::R, simulation, parts, B0s,
 end
 
 _exhaust_step!(spin) = (spin.status = :stuck; nothing)
+
+"""Draw a same-family exchange time without consuming randomness for zero rates."""
+function _exchange_time(rates)
+    total_rate = sum(rates)
+    iszero(total_rate) ? Inf : -log(rand()) / total_rate
+end
 
 """Sample exponential release time from the competing free-pool channels."""
 function _bound_residence_time(dwell_times)
@@ -783,6 +800,52 @@ function _advance_free!(spin, pool::P, inside::I, reflection::R, phit::H,
                         fraction, budget, history) where {P<:FixedFreePool, I, R, H}
     while budget > 0
         collision = detect_intersection(simulation.geometry, spin.position, new_pos, phit, spin.isinside)
+        exchange_rates = free_exchange(pool, simulation.geometry, inside)
+        exchange_fraction = _exchange_time(exchange_rates) / parts.duration
+        collision_fraction = isnothing(collision) ? 1. :
+            fraction + (1 - fraction) * max(prevfloat(collision.distance), 0.)
+        if fraction + exchange_fraction < collision_fraction
+            next_fraction = fraction + exchange_fraction
+            distance_fraction = exchange_fraction / (1 - fraction)
+            exchange_pos = spin.position + distance_fraction * (new_pos - spin.position)
+            relax!(spin, pool, exchange_pos, simulation, parts, fraction, next_fraction, B0s)
+            displacement = new_pos - spin.position
+            displacement_norm = norm(displacement)
+            checkpoint = Reflection{Nothing}(
+                nothing, false,
+                iszero(displacement_norm) ? zero(displacement) : displacement / displacement_norm,
+                ratio,
+                (isnothing(reflection) ? 0. : reflection.diffusivity_time_moved) +
+                    diffusivity * exchange_fraction * parts.duration,
+                (isnothing(reflection) ? 0. : reflection.distance_moved) +
+                    norm(exchange_pos - spin.position),
+            )
+            spin.position = exchange_pos
+            isnothing(history) || push!(history, exchange_pos)
+            next_pool = simulation.geometry.molecular_pools.free[_select_rate_channel(exchange_rates)]
+            spin.pool = next_pool
+            next_diffusivity = _local_diffusivity(simulation, inside, next_pool)
+            next_pos = iszero(displacement_norm) ? exchange_pos +
+                tortuosity_transform(simulation.geometry, inside) *
+                (randn(SVector{3, Float64}) .* sqrt(2 * next_diffusivity *
+                    (1 - next_fraction) * parts.duration)) :
+                exchange_pos + direction(checkpoint, (1 - next_fraction) * parts.duration, next_diffusivity)
+            next_ratio = iszero(displacement_norm) && next_diffusivity > 0 ?
+                norm(next_pos - exchange_pos) / sqrt(2 * next_diffusivity *
+                    (1 - next_fraction) * parts.duration) : ratio
+            if iszero(displacement_norm)
+                next_displacement = next_pos - exchange_pos
+                next_norm = norm(next_displacement)
+                checkpoint = Reflection{Nothing}(
+                    nothing, false,
+                    iszero(next_norm) ? zero(next_displacement) : next_displacement / next_norm,
+                    next_ratio, 0., 0.,
+                )
+            end
+            return _advance_free!(spin, next_pool, inside, checkpoint, nothing,
+                simulation, parts, B0s, next_pos, next_ratio, next_diffusivity,
+                next_fraction, budget - 1, history)
+        end
         if isnothing(collision)
             relax!(spin, pool, new_pos, simulation, parts, fraction, 1., B0s)
             spin.position = new_pos
