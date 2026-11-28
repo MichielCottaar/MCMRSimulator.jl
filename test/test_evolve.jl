@@ -1,5 +1,5 @@
 @testset "test_evolve.jl" begin
-    @testset "Pool MRI values override simulation defaults" begin
+@testset "Pool MRI values override simulation defaults" begin
         pools = mr.MolecularPoolsConfig.MolecularPools(
             free=[mr.FreePool(:water; R1=0.3)],
             bound=[],
@@ -11,9 +11,29 @@
         initial = mr.Spin(position=[0., 0., 0.], nsequences=1, longitudinal=0.)
         evolved = only(mr.evolve(initial, simulation, 1.0))
         @test mr.longitudinal(evolved) ≈ 1 - exp(-0.3)
-    end
+end
 
-    @testset "Local diffusivity scales free displacement" begin
+@testset "Simulation accepts a molecular-pool configuration" begin
+    pools = mr.MolecularPools(
+        free=[mr.FreePool(:water), mr.FreePool(:slow; diffusivity=0.5)],
+        bound=[mr.BoundPool(:membrane; surface_density=2.)],
+    )
+    simulation = mr.Simulation(
+        [], geometry=mr.Spheres(radius=1.), molecular_pools=pools,
+        diffusivity=3., surface_density=1., dwell_time=1., verbose=false,
+    )
+    @test [pool.name for pool in simulation.geometry.molecular_pools.free] == [:water, :slow]
+    @test [pool.diffusivity for pool in simulation.geometry.molecular_pools.free] == [3., 0.5]
+    @test first(simulation.geometry.molecular_pools.bound).surface_density == 2.
+    @test !hasproperty(simulation, :diffusivity)
+
+    @test mr.Simulation([], geometry=simulation.geometry, verbose=false).geometry === simulation.geometry
+    @test_throws ArgumentError mr.Simulation(
+        [], geometry=simulation.geometry, molecular_pools=pools, verbose=false,
+    )
+end
+
+@testset "Local diffusivity scales free displacement" begin
         nspins = 3000
         duration = 0.2
         global_diffusivity = 1.5

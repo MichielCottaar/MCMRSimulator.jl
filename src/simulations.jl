@@ -12,11 +12,12 @@ import ..Methods: get_time
 import ..TimeSteps: TimeStep
 import ..SequenceParts: SequenceWaveform, MultSequencePart, parts
 import ..Properties: Property
+import ..MolecularPoolsConfig: MolecularPools, FixedMolecularPools
 
 
 """
     Simulation(
-        sequences; geometry=[], diffusivity=3.,
+        sequences; geometry=[], molecular_pools=nothing, diffusivity=3.,
         R1=0, T1=Inf, R2=0, T2=Inf, off_resonance=0, MT_fraction=0, permeability=0,, 
         timestep=<default parameters>,
     )
@@ -27,6 +28,7 @@ Defines the setup of the simulation and stores the output of the run.
 ## General parameters:
 - `sequences`: One or more sequences. During the spin random walk the simulation will keep track of the spin magnetisations for all of the provided sequences. Sequences can be filenames of `pulseq` files or `KomaMRIFiles.Sequence` objects.
 - `geometry`: Set of obstructions, which can be used to restrict the diffusion, produce off-resonance fields, alter the local T1/T2 relaxation, and as sources of magnetisation transfer.
+- `molecular_pools`: optional [`MolecularPools`](@ref) configuration for this simulation. If omitted, the default free and bound pools are used. It cannot be supplied when `geometry` is already fixed.
 - `diffusivity`: Fallback rate of the random motion in μm²/ms for free pools that do not specify their own value (default: 3). Within the geometry this can be reduced by setting `relative_diffusivity`.
 - `verbose`: set to false to silence descriptions of the simulation parameters (default: true).
 - `debug`: set to true to collect diagnostics from debug-enabled intersection grids (default: false).
@@ -157,6 +159,7 @@ function Simulation(
     sequences;
     diffusivity=3.,
     geometry=[],
+    molecular_pools::Union{Nothing, MolecularPools, FixedMolecularPools}=nothing,
     permeability=0.,
     surface_density=0.,
     dwell_time=0.,
@@ -172,18 +175,38 @@ function Simulation(
     if flatten
         sequences = [sequences]
     end
-    geometry = fix(
-        geometry;
-        diffusivity,
-        R1,
-        R2,
-        off_resonance,
-        permeability,
-        surface_density,
-        dwell_time,
-        surface_relaxivity,
-        debug,
-    )
+    if geometry isa FixedGeometry
+        isnothing(molecular_pools) || throw(ArgumentError(
+            "molecular_pools cannot be supplied when geometry is already fixed",
+        ))
+        geometry = fix(
+            geometry;
+            diffusivity,
+            R1,
+            R2,
+            off_resonance,
+            permeability,
+            surface_density,
+            dwell_time,
+            surface_relaxivity,
+            debug,
+        )
+    else
+        pools = isnothing(molecular_pools) ? MolecularPools() : molecular_pools
+        geometry = fix(
+            geometry,
+            pools;
+            diffusivity,
+            R1,
+            R2,
+            off_resonance,
+            permeability,
+            surface_density,
+            dwell_time,
+            surface_relaxivity,
+            debug,
+        )
+    end
 
     maximum_pool_diffusivity = maximum(
         (pool.diffusivity for pool in geometry.molecular_pools.free);
