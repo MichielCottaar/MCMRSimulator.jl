@@ -313,11 +313,14 @@ end
     all_property_values(properties...; pool=nothing)
 
 Iterate over all values in one or more nested geometry properties. Scalar leaves
-broadcast over nested properties, while non-leaf structures must match. When
-`pool` is a `FixedPool`, pool branches at every depth are selected for that pool.
-Alternatively, `pool=(free=..., bound=...)` selects each family independently.
-Properties in a `:both` pool tree require one explicit `FixedPool` because the
-named-tuple form does not identify which branch to select.
+broadcast over nested properties, while non-leaf structures must match. In
+particular, volume and surface property trees are assumed to share a geometry
+hierarchy so their values can be iterated together.
+
+When `pool` is a `FixedPool`, pool branches at every depth are selected for that
+pool. Alternatively, `pool=(free=..., bound=...)` selects each family
+independently. Properties in a `:both` pool tree require one explicit `FixedPool`
+because the named-tuple form does not identify which branch to select.
 """
 function all_property_values(properties::GeometryProperties...; pool=nothing)
     isempty(properties) && throw(ArgumentError("at least one property is required"))

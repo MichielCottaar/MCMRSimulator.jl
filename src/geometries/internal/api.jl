@@ -557,46 +557,39 @@ function max_timestep_sticking(geometry::FixedGeometry, scaling)
     for pool in geometry.molecular_pools.free
         pool_diffusivity = pool.diffusivity
         pool_density = pool.volume_density
-        dwell_time_tree = Properties.select_pool_tree(
-            geometry.surface.dwell_time_from_free, pool,
-        )
         surface_values_by_bound = map(geometry.molecular_pools.bound) do bound_pool
             collect(all_property_values(
                 geometry.surface.surface_density,
-                dwell_time_tree;
-                pool=bound_pool,
+                geometry.volume.volume_density,
+                geometry.volume.relative_diffusivity,
+                geometry.surface.dwell_time_from_free;
+                pool=(free=pool, bound=bound_pool),
             ))
         end
-        n_surface_states = length(first(surface_values_by_bound))
-        all(length(values) == n_surface_states for values in surface_values_by_bound) ||
-            throw(ArgumentError("pairwise surface properties do not share a geometry structure"))
-        volume_properties = collect(all_property_values(
-            geometry.volume.volume_density,
-            geometry.volume.relative_diffusivity;
-            pool=pool,
-        ))
-        for surface_index in 1:n_surface_states
-            for (volume_density_factor, relative_diffusivity) in volume_properties
-                reference_coefficient = 0.
-                local_coefficient = 0.
-                for bound_index in eachindex(geometry.molecular_pools.bound)
-                    density, dwell_times = surface_values_by_bound[bound_index][surface_index]
-                    dwell = dwell_times[bound_index]
-                    reference_coefficient += stick_rate_coefficient(
-                        density, dwell, pool_diffusivity, 1.,
-                    )
-                    local_coefficient += stick_rate_coefficient(
-                        density,
-                        dwell,
-                        pool_diffusivity * relative_diffusivity,
-                        pool_density * volume_density_factor,
-                    )
-                end
-                # Check both the reference-water state and the pool-specific local state.
-                max_coefficient = max(
-                    max_coefficient, reference_coefficient, local_coefficient,
+        n_geometry_states = length(first(surface_values_by_bound))
+        all(length(values) == n_geometry_states for values in surface_values_by_bound) ||
+            throw(ArgumentError("pool property trees do not share a geometry structure"))
+        for geometry_index in 1:n_geometry_states
+            reference_coefficient = 0.
+            local_coefficient = 0.
+            for bound_index in eachindex(geometry.molecular_pools.bound)
+                density, volume_density_factor, relative_diffusivity, dwell_times =
+                    surface_values_by_bound[bound_index][geometry_index]
+                dwell = dwell_times[bound_index]
+                reference_coefficient += stick_rate_coefficient(
+                    density, dwell, pool_diffusivity, 1.,
+                )
+                local_coefficient += stick_rate_coefficient(
+                    density,
+                    dwell,
+                    pool_diffusivity * relative_diffusivity,
+                    pool_density * volume_density_factor,
                 )
             end
+            # Check both the reference-water state and the pool-specific local state.
+            max_coefficient = max(
+                max_coefficient, reference_coefficient, local_coefficient,
+            )
         end
     end
     iszero(max_coefficient) && return Inf
