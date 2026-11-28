@@ -721,12 +721,16 @@ function _advance_bound!(spin, pool::P, reflection::R, simulation, parts, B0s,
         pool, simulation.geometry, inside, previous_hit(reflection),
     )
     residence = _bound_residence_time(dwell_times) / parts.duration
-    exchange_rates = bound_exchange(pool, simulation.geometry, inside, previous_hit(reflection))
+    bound_pools = simulation.geometry.molecular_pools.bound
+    exchange_rates = bound_exchange(pool, simulation.geometry, inside, previous_hit(reflection)) .*
+        map(bound_pool -> surface_density(
+            bound_pool, simulation.geometry, inside, previous_hit(reflection),
+        ), bound_pools)
     exchange_fraction = _exchange_time(exchange_rates) / parts.duration
     if exchange_fraction < residence && fraction + exchange_fraction < 1
         next_fraction = fraction + exchange_fraction
         relax!(spin, pool, reflection.inside, simulation, parts, fraction, next_fraction, B0s)
-        next_pool = simulation.geometry.molecular_pools.bound[_select_rate_channel(exchange_rates)]
+        next_pool = bound_pools[_select_rate_channel(exchange_rates)]
         spin.pool = next_pool
         return _advance_bound!(spin, next_pool, reflection, simulation, parts, B0s,
                                next_fraction, budget - 1, history)
@@ -800,7 +804,9 @@ function _advance_free!(spin, pool::P, inside::I, reflection::R, phit::H,
                         fraction, budget, history) where {P<:FixedFreePool, I, R, H}
     while budget > 0
         collision = detect_intersection(simulation.geometry, spin.position, new_pos, phit, spin.isinside)
-        exchange_rates = free_exchange(pool, simulation.geometry, inside)
+        free_pools = simulation.geometry.molecular_pools.free
+        exchange_rates = free_exchange(pool, simulation.geometry, inside) .*
+            map(free_pool -> volume_density(free_pool, simulation.geometry, inside), free_pools)
         exchange_fraction = _exchange_time(exchange_rates) / parts.duration
         collision_fraction = isnothing(collision) ? 1. :
             fraction + (1 - fraction) * max(prevfloat(collision.distance), 0.)
@@ -822,7 +828,7 @@ function _advance_free!(spin, pool::P, inside::I, reflection::R, phit::H,
             )
             spin.position = exchange_pos
             isnothing(history) || push!(history, exchange_pos)
-            next_pool = simulation.geometry.molecular_pools.free[_select_rate_channel(exchange_rates)]
+            next_pool = free_pools[_select_rate_channel(exchange_rates)]
             spin.pool = next_pool
             next_diffusivity = _local_diffusivity(simulation, inside, next_pool)
             next_pos = iszero(displacement_norm) ? exchange_pos +

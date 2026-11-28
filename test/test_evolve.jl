@@ -194,6 +194,33 @@ end
         @test all(spin -> spin.status === :valid && !mr.stuck(spin), free_spins)
         @test all(spin -> all(isfinite, spin.position), free_spins)
 
+        # Exchange rates are weighted by the target pool's volume density, so
+        # the long-time population follows the specified density ratio.
+        source_density, target_density = 1., 4.
+        unequal_free_pools = mr.MolecularPools(
+            free=[
+                mr.FreePool(:a; volume_density=source_density),
+                mr.FreePool(:b; volume_density=target_density),
+            ],
+            bound=[], free_exchange=rate,
+        )
+        unequal_free_geometry = mr.fix([], unequal_free_pools)
+        unequal_free_simulation = mr.Simulation(
+            [], geometry=unequal_free_geometry, timestep=duration, verbose=false,
+        )
+        source_free_pool = first(unequal_free_geometry.molecular_pools.free)
+        unequal_free_spins = mr.Simulations._constrain_snapshot(mr.Snapshot([
+            mr.Spin(nsequences=0, pool=source_free_pool, rng=mr.FixedXoshiro(seed))
+            for seed in 1:nspins
+        ]), unequal_free_simulation)
+        for spin in unequal_free_spins
+            mr.Evolve.draw_step!(spin, unequal_free_simulation, parts, B0s)
+        end
+        expected_unequal_fraction = target_density / (source_density + target_density) *
+            (1 - exp(-rate * (source_density + target_density) * duration))
+        @test count(spin -> spin.pool.name === :b, unequal_free_spins) / nspins ≈
+            expected_unequal_fraction atol=0.025
+
         # With unchanged diffusivity an exchange checkpoint must preserve the
         # original movement direction and sampled endpoint.
         target = SVector(0.4, -0.2, 0.1)
@@ -235,6 +262,37 @@ end
         end
         @test count(spin -> spin.pool.name === :b, bound_spins) / nspins ≈ expected_fraction atol=0.025
         @test all(spin -> spin.position == initial_bound.position && mr.stuck(spin), bound_spins)
+
+        source_surface_density, target_surface_density = 1., 4.
+        unequal_bound_pools = mr.MolecularPools(
+            free=[],
+            bound=[
+                mr.BoundPool(:a; surface_density=source_surface_density),
+                mr.BoundPool(:b; surface_density=target_surface_density),
+            ],
+            bound_exchange=rate,
+        )
+        unequal_bound_geometry = mr.fix(mr.Spheres(radius=1.), unequal_bound_pools)
+        unequal_bound_simulation = mr.Simulation(
+            [], geometry=unequal_bound_geometry, timestep=duration, verbose=false,
+        )
+        unequal_bound_samples = mr.spin_sampling(
+            unequal_bound_geometry, mr.BoundingBox(2.), 10.,
+        )
+        initial_unequal_bound = first(filter(
+            spin -> spin.pool.name === :a, unequal_bound_samples,
+        ))
+        unequal_bound_spins = [deepcopy(initial_unequal_bound) for _ in 1:nspins]
+        for (seed, spin) in enumerate(unequal_bound_spins)
+            spin.rng = mr.FixedXoshiro(seed)
+            mr.Evolve.draw_step!(spin, unequal_bound_simulation, parts, B0s)
+        end
+        expected_unequal_bound_fraction = target_surface_density /
+            (source_surface_density + target_surface_density) *
+            (1 - exp(-rate * (source_surface_density + target_surface_density) * duration))
+        @test count(spin -> spin.pool.name === :b, unequal_bound_spins) / nspins ≈
+            expected_unequal_bound_fraction atol=0.025
+        @test all(spin -> spin.position == initial_unequal_bound.position && mr.stuck(spin), unequal_bound_spins)
 
         Random.seed!(4231)
         @test mr.Evolve._exchange_time(SVector(0., 0.)) == Inf
