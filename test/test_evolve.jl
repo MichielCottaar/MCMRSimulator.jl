@@ -304,6 +304,63 @@ end
         @test isnothing(mr.Reflections.previous_hit(checkpoint))
     end
 
+    @testset "Multipool equilibrium in repeating walls" begin
+        wall_spacing = 2.
+        bounding_box = mr.BoundingBox(4.)
+        pools = mr.MolecularPools(
+            free=[
+                mr.FreePool(:free_a; volume_density=0.8),
+                mr.FreePool(:free_b; volume_density=1.9),
+            ],
+            bound=[
+                mr.BoundPool(:bound_a; surface_density=1.3),
+                mr.BoundPool(:bound_b; surface_density=2.7),
+            ],
+            free_exchange=0.4,
+            bound_exchange=0.3,
+            dwell_time=0.6,
+        )
+        simulation = mr.Simulation(
+            [], geometry=mr.Walls(position=-1., repeats=wall_spacing),
+            molecular_pools=pools, diffusivity=3.,
+            timestep=(transfer=0.1,), verbose=false,
+        )
+
+        # One wall plane per period gives S/V = 1 / wall_spacing. The pool
+        # populations therefore scale as rho for free pools and sigma * S/V
+        # for bound pools.
+        surface_to_volume = 1 / wall_spacing
+        equilibrium_weights = Dict(
+            :free_a => 0.8,
+            :free_b => 1.9,
+            :bound_a => 1.3 * surface_to_volume,
+            :bound_b => 2.7 * surface_to_volume,
+        )
+        total_weight = sum(values(equilibrium_weights))
+        equilibrium_fractions = Dict(
+            name => weight / total_weight for (name, weight) in equilibrium_weights
+        )
+
+        Random.seed!(7031)
+        nspins = 4000
+        sampled = mr.Snapshot(nspins, simulation, bounding_box)
+        fraction_by_pool(snapshot, name) =
+            count(spin -> spin.pool.name === name, snapshot) / length(snapshot)
+
+        for name in keys(equilibrium_fractions)
+            @test fraction_by_pool(sampled, name) ≈ equilibrium_fractions[name] atol=0.025
+        end
+
+        evolved = mr.evolve(sampled, simulation, 20.)
+        @test any(
+            initial.pool.name !== final.pool.name
+            for (initial, final) in zip(sampled, evolved)
+        )
+        for name in keys(equilibrium_fractions)
+            @test fraction_by_pool(evolved, name) ≈ equilibrium_fractions[name] atol=0.025
+        end
+    end
+
     @testset "Sorted property-index cache" begin
         internal = mr.Geometries.Internal
         geometry = mr.Spheres(
