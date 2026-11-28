@@ -8,34 +8,44 @@ Functions:
 - [`get_subset`](@ref)
 """
 module Subsets
-import Base: @kwdef
 import ..Spins: Snapshot, Spin
 import ..Simulations: Simulation, isinside, stuck
+import ..MolecularPoolsConfig: pool_name
 
 _arguments = """
 - `geometry`: user geometry or view that is a subset of the geometry supplied to the simulation (default: the full simulation geometry).
 - `bound`: set to true to return only spins bound to a selected obstruction, to false to return spins not bound to one (default: whether spins are bound is not relevant).
+- `pool`: select spins assigned to a specific pool by name or named pool object (default: no pool filtering). Cannot be combined with `bound`.
 - `inside`: set to true to return spins inside at least one obstruction in `geometry`, or false to return spins outside all its obstructions (default: whether spins are inside is not relevant). An integer selects spins inside exactly that many obstructions in `geometry`.
 """
 
 """
-    Subset(; geometry=nothing, bound=nothing, inside=nothing)
+    Subset(; geometry=nothing, bound=nothing, pool=nothing, inside=nothing)
 
 This creates a helper object to extract a subset of a [`Snapshot`](@ref) from the total snapshot.
 It defines which spins should be kept.
 This definition is determined by:
 $(_arguments)
 """
-@kwdef struct Subset
-    geometry = nothing
-    bound :: Union{Nothing, Bool} = nothing
-    inside :: Union{Nothing, Bool, Int} = nothing
+struct Subset
+    geometry
+    bound::Union{Nothing, Bool}
+    pool::Union{Nothing, Symbol}
+    inside::Union{Nothing, Bool, Int}
+
+    function Subset(; geometry=nothing, bound=nothing, pool=nothing, inside=nothing)
+        !isnothing(bound) && !isnothing(pool) && throw(ArgumentError(
+            "`bound` and `pool` cannot be specified together in a Subset",
+        ))
+        new(geometry, bound, isnothing(pool) ? nothing : pool_name(pool), inside)
+    end
 end
 
+Subset(geometry, bound, inside) = Subset(; geometry, bound, inside)
 
 """
     get_subset(snapshot, simulation, subset)
-    get_subset(snapshot, simulation; geometry=nothing, bound=nothing, inside=nothing)
+    get_subset(snapshot, simulation; geometry=nothing, bound=nothing, pool=nothing, inside=nothing)
 
 Returns a subset of the [`Snapshot`](@ref) from the [`Simulation`](@ref) that obeys some specific properties.
 These properties can be either defined by a [`Subset`](@ref) object or a set of keyword arguments.
@@ -49,7 +59,16 @@ get_subset(snapshot::Snapshot, simulation::Simulation; kwargs...) =
     get_subset(snapshot, simulation, Subset(; kwargs...))
 
 function get_subset(snapshot::Snapshot, simulation::Simulation, subset::Subset)
-    if isnothing(subset.bound) && isnothing(subset.inside)
+    if !isnothing(subset.pool)
+        configured_pools = (
+            simulation.geometry.molecular_pools.free...,
+            simulation.geometry.molecular_pools.bound...,
+        )
+        any(pool -> pool.name === subset.pool, configured_pools) || throw(ArgumentError(
+            "pool $(subset.pool) is not configured in this simulation",
+        ))
+    end
+    if isnothing(subset.bound) && isnothing(subset.pool) && isnothing(subset.inside)
         return snapshot
     end
 
@@ -59,6 +78,9 @@ function get_subset(snapshot::Snapshot, simulation::Simulation, subset::Subset)
             stuck(simulation, snapshot) :
             stuck(simulation, subset.geometry, snapshot)
         include .&= (bound .== subset.bound)
+    end
+    if !isnothing(subset.pool)
+        include .&= [!isnothing(spin.pool) && spin.pool.name === subset.pool for spin in snapshot]
     end
     if !isnothing(subset.inside)
         number_inside = isnothing(subset.geometry) ?

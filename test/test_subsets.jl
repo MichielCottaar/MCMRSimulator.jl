@@ -11,6 +11,30 @@
         @test length(mr.get_subset(snapshot, sim, inside=false)) == 1000
     end
 end
+
+@testset "Select spins by molecular pool" begin
+    pools = mr.MolecularPools(
+        free=[mr.FreePool(:water), mr.FreePool(:solute)],
+        bound=[mr.BoundPool(:membrane)],
+    )
+    fixed = mr.fix([], pools)
+    simulation = mr.Simulation([], geometry=fixed)
+    spins = mr.Spin{0}[]
+    append!(spins, (
+        mr.Spin(nsequences=0, pool=pool)
+        for pool in (fixed.molecular_pools.free..., fixed.molecular_pools.bound...)
+    ))
+    snapshot = mr.Snapshot(spins)
+
+    @test [spin.pool.name for spin in mr.get_subset(snapshot, simulation; pool=:water)] == [:water]
+    @test [spin.pool.name for spin in mr.get_subset(snapshot, simulation; pool="solute")] == [:solute]
+    @test [spin.pool.name for spin in mr.get_subset(
+        snapshot, simulation; pool=mr.BoundPool(:membrane),
+    )] == [:membrane]
+    @test_throws ArgumentError mr.Subset(bound=true, pool=:water)
+    @test_throws ArgumentError mr.get_subset(snapshot, simulation; pool=:unknown)
+end
+
 @testset "Non-repeating geometry defines the default sampling box" begin
     geometry = mr.Spheres(position=[10., 20., 30.], radius=1.)
     simulation = mr.Simulation([], geometry=geometry)
