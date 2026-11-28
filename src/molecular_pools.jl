@@ -215,10 +215,14 @@ gap_value(prop::Property, pool::FixedPool{I, Nf, Nb}) where {I, Nf, Nb} =
     gap_value(prop, Val(Nf), Val(Nb))
 
 """
-    MolecularPools(; free=[FreePool(:water)], bound=[BoundPool(:bound)],
+    MolecularPools(; free=(water=()), bound=(bound=()),
         free_exchange=0., bound_exchange=0., dwell_time=nothing)
 
-Mutable collection of named molecular pools. `free_exchange` and
+`free` and `bound` may be vectors of [`FreePool`](@ref) and [`BoundPool`](@ref)
+objects, or named tuples whose keys are pool names and whose values are named
+tuples of pool properties. For example,
+`free=(water=(volume_density=1.,), metabolite=(volume_density=0.2,))` defines
+two free pools in that order. `free_exchange` and
 `bound_exchange` are pool-pair values with a scalar default (zero by default)
 and symmetric pair-specific overrides, set using `pools.free_exchange[(a, b)]`.
 For compatibility, square symmetric matrices can also be supplied at
@@ -226,8 +230,7 @@ construction; rows and columns follow the corresponding pool order.
 `dwell_time` stores values for free-bound pool pairs, set with
 `pools.dwell_time[(free_pool, bound_pool)]`. A matrix can also be supplied, with
 free pools in rows and bound pools in columns. Unspecified pair values inherit
-`Simulation.dwell_time`. Permeability is defined on each `FreePool`, with its
-fallback supplied by the `Simulation`.
+`Simulation.dwell_time`.
 """
 mutable struct MolecularPools
     free::Vector{FreePool}
@@ -312,11 +315,26 @@ function _exchange_matrix(values::PoolSpecificValues{Float64, SymmetricPoolPairK
     matrix
 end
 
+function _pool_definitions(::Type{T}, definitions) where {T}
+    T[definitions...]
+end
+
+function _pool_definitions(::Type{T}, definitions::NamedTuple) where {T}
+    pools = T[]
+    for (name, properties) in pairs(definitions)
+        properties isa NamedTuple || throw(ArgumentError(
+            "named pool definitions must map names to named tuples of properties",
+        ))
+        push!(pools, T(name; pairs(properties)...))
+    end
+    pools
+end
+
 function MolecularPools(; free=[FreePool(:water)], bound=[BoundPool(:bound)],
                         free_exchange=0., bound_exchange=0.,
                         dwell_time=nothing)
-    free_pools = FreePool[free...]
-    bound_pools = BoundPool[bound...]
+    free_pools = _pool_definitions(FreePool, free)
+    bound_pools = _pool_definitions(BoundPool, bound)
     names = [pool.name for pool in (free_pools..., bound_pools...)]
     length(unique(names)) == length(names) || throw(ArgumentError(
         "pool names must be unique across free and bound pools",

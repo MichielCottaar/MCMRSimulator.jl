@@ -1,4 +1,48 @@
 @testset "test_evolve.jl" begin
+    @testset "Two-pool T2 decay" begin
+        short_R2, long_R2 = 0.1, 0.02
+        short_density, long_density = 1., 3.
+        echo_times = [1., 3., 6., 10.]
+        sequence = build_sequence([
+            mr.SequenceParts.PulseEvent(flip_angle=90., phase=0.),
+            1., :readout, 2., :readout, 3., :readout, 4., :readout,
+        ])
+        nspins = 10000
+
+        function t2_signal(exchange_rate)
+            pools = mr.MolecularPools(
+                free=[
+                    mr.FreePool(:short; volume_density=short_density, R2=short_R2),
+                    mr.FreePool(:long; volume_density=long_density, R2=long_R2),
+                ],
+                bound=[], free_exchange=exchange_rate,
+            )
+            simulation = mr.Simulation(
+                sequence; molecular_pools=pools, diffusivity=0., timestep=0.1,
+                verbose=false,
+            )
+            mr.transverse.(mr.readout(
+                nspins, simulation; bounding_box=mr.BoundingBox(2.),
+            )) ./ nspins
+        end
+
+        Random.seed!(6524)
+        no_exchange = t2_signal(0.)
+        no_exchange_expected = (
+            short_density .* exp.(-short_R2 .* echo_times) .+
+            long_density .* exp.(-long_R2 .* echo_times)
+        ) ./ (short_density + long_density)
+        @test no_exchange ≈ no_exchange_expected atol=0.012
+
+        Random.seed!(6525)
+        fast_exchange = t2_signal(20.)
+        effective_R2 = (
+            short_density * short_R2 + long_density * long_R2
+        ) / (short_density + long_density)
+        fast_exchange_expected = exp.(-effective_R2 .* echo_times)
+        @test fast_exchange ≈ fast_exchange_expected atol=0.015
+    end
+
 @testset "Pool MRI values override simulation defaults" begin
         pools = mr.MolecularPoolsConfig.MolecularPools(
             free=[mr.FreePool(:water; R1=0.3)],

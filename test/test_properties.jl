@@ -282,6 +282,42 @@ volume_density(geometry, state, pool) =
         @test fixed_matrix_config.free_exchange[2][1] == 7.
     end
 
+    @testset "Named-tuple molecular-pool definitions" begin
+        pools = mr.MolecularPools(
+            free=(
+                short=(volume_density=0.7, R2=0.12),
+                long=(volume_density=1.8, R2=0.03),
+            ),
+            bound=(
+                membrane=(surface_density=2.5, R2=0.4),
+                protein=(surface_density=0.8, R2=0.2),
+            ),
+        )
+
+        @test [pool.name for pool in pools.free] == [:short, :long]
+        @test [pool.volume_density for pool in pools.free] == [0.7, 1.8]
+        @test [pool.R2 for pool in pools.free] == [0.12, 0.03]
+        @test [pool.name for pool in pools.bound] == [:membrane, :protein]
+        @test [pool.surface_density for pool in pools.bound] == [2.5, 0.8]
+        @test [pool.R2 for pool in pools.bound] == [0.4, 0.2]
+
+        fixed = mr.MolecularPoolsConfig.fix_pools(pools)
+        @test [pool.name for pool in fixed.free] == [:short, :long]
+        @test [pool.name for pool in fixed.bound] == [:membrane, :protein]
+
+        # Existing collections of pool objects and empty vectors remain valid.
+        legacy = mr.MolecularPools(
+            free=[mr.FreePool(:water)], bound=mr.BoundPool[],
+        )
+        @test [pool.name for pool in legacy.free] == [:water]
+        @test isempty(legacy.bound)
+        empty_named = mr.MolecularPools(free=(;), bound=(;))
+        @test isempty(empty_named.free)
+        @test isempty(empty_named.bound)
+
+        @test_throws ArgumentError mr.MolecularPools(free=(water=1.,), bound=[])
+    end
+
     @testset "Pool-aware geometry fixing" begin
         water = mr.FreePool(:water)
         metabolite = mr.FreePool(:metabolite)
