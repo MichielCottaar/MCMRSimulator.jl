@@ -4,6 +4,8 @@ All notable changes to MCMRSimulator.jl will be documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
+### Added
+- Multiple free and bound molecular pools are now supported through `MolecularPools`. Each pool can have its own T1, T2, and diffusivity (for free pools). Bound pools are always at the surface; use free pools with zero diffusivity for stationary pools anywhere else.
 ### Changed
 - Rather than accepting any geometry, `Subset` is now limited to subsets of the simulated geometry. This ensures accuracy of the returned subsets.
 - For bound pools the MRI property values (`R1`, `R2`, and `off_resonance`) now include the contributions from enclosing volumes in addition to the contribution from the surface itself.
