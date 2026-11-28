@@ -3,6 +3,24 @@ How the spins behave is determined by the tissue [geometry](@ref geometry), the 
 
 Generally, properties can be set globally or be assigned to specific molecular pools or individual cells or even parts of a cell.
 
+## Molecular pools
+Simulations can contain multiple free and bound molecular pools, each with its own density and MRI properties. Define them with [`MolecularPools`](@ref), then pass the configuration to [`Simulation`](@ref) using `molecular_pools`:
+
+```julia
+pools = MolecularPools(
+    free=(
+        water=(volume_density=1.0, R2=1/80),
+        metabolite=(volume_density=0.2, R2=1/40),
+    ),
+    bound=(
+        membrane=(surface_density=0.5, R2=1/20),
+    ),
+)
+simulation = Simulation(sequence; molecular_pools=pools)
+```
+
+The named-tuple keys define pool names, and each nested named tuple sets that pool's properties. The [`FreePool`](@ref) and [`BoundPool`](@ref) documentation describes the available properties; see [`MolecularPools`](@ref) for exchange and pool-configuration details. Bound pools are always at the surface; use free pools with zero diffusivity for stationary pools anywhere else.
+
 ## MRI properties
 MRI properties determine the spin evolution for free and stuck particles. They include:
 - the longitudinal relaxation rate `R1`
