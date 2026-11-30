@@ -288,7 +288,7 @@ function ObstructionGroup(type::ObstructionType; number=nothing, kwargs...)
 
     if isnothing(number)
         for field_value in values(field_values)
-            if field_value.field.per_volume && type.group_volumes
+            if field_value.field.per_volume && field_value.category.scope === :volume && type.group_volumes
                 continue
             end
             if !isglobal(field_value)
@@ -302,7 +302,7 @@ function ObstructionGroup(type::ObstructionType; number=nothing, kwargs...)
     data = ObstructionGroupData(type, field_values, unique_keys, number)
     group = ObstructionGroup(data, collect(1:number))
     for field_value in values(field_values)
-        if field_value.field.per_volume && type.group_volumes
+        if field_value.field.per_volume && field_value.category.scope === :volume && type.group_volumes
             field_value.n_obstructions = nvolumes(group)
         else
             field_value.n_obstructions = number
