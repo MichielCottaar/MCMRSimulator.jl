@@ -2,9 +2,11 @@
 Defines the types and main methods for user-defined geometries.
 """
 module Obstructions
+include("obstruction_labels.jl")
 include("fields.jl")
 include("obstruction_types.jl")
 include("obstruction_groups.jl")
+import .ObstructionLabels: obstruction_label, swc_type_id, is_obstruction_label, SWC_TYPE_NAMES
 import StaticArrays: MVector
 import .ObstructionTypes: ObstructionType, fields
 import .Fields: Field, FieldValue, isglobal, description, value_as_vector

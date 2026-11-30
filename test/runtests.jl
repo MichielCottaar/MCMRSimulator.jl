@@ -30,6 +30,7 @@ all_tests = [
     "debug_counters",
     "fix",
     "swc",
+    "labels",
     "plots",
     "cli",
 ]
