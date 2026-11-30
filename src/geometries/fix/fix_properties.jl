@@ -14,7 +14,7 @@ _volume_default(field::Symbol) = field in _volume_factor_fields ? 1. : 0.
 const _surface_fields = (
     :R1, :R2, :off_resonance, :permeability, :surface_relaxivity,
     :dwell_time_from_free, :dwell_time_from_bound,
-    :surface_density, :bound_exchange,
+    :surface_density, :bound_exchange, :label,
 )
 const _surface_fields_with_geometry_id = (_surface_fields..., :geometry_id)
 
@@ -68,6 +68,30 @@ end
 function _property_node(values::Vector{Float64})
     isempty(values) && return GeometryVectorProperties{Float64, GeometryLeafProperties{Float64}}(GeometryLeafProperties{Float64}[])
     GeometryVectorProperties(values)
+end
+
+function _label_property_node(values::AbstractVector{<:Union{Nothing, Symbol}})
+    all(!isnothing, values) || throw(ArgumentError(
+        "obstruction surface labels cannot be nothing",
+    ))
+    labels = Symbol[value for value in values]
+    isempty(labels) && return GeometryVectorProperties{Symbol, GeometryLeafProperties{Symbol}}(
+        GeometryLeafProperties{Symbol}[],
+    )
+    GeometryVectorProperties(labels)
+end
+
+_empty_label_property() =
+    GeometryVectorProperties{Symbol, GeometryLeafProperties{Symbol}}(GeometryLeafProperties{Symbol}[])
+
+function _label_property(group, category::Symbol, indices=nothing)
+    field_value = getproperty(group, Symbol(:label, "_", category))
+    value = field_value.value
+    if isglobal(field_value)
+        return GeometryLeafProperties(value)
+    end
+    values = isnothing(indices) ? collect(value) : collect(value[indices])
+    _label_property_node(values)
 end
 
 function _property_node(group, field_name::Symbol, category::Symbol, default::Float64, indices=nothing;
@@ -320,7 +344,7 @@ function _surface_properties(
         NamedTuple{_surface_fields}((
             bound_values[1], bound_values[2], bound_values[3], free_values[1], free_values[2],
             dwell_time_from_free, dwell_time_from_bound,
-            bound_values[4], bound_exchange,
+            bound_values[4], bound_exchange, _label_property(group, category, indices),
         )),
         (geometry_id=geometry_id_properties(selected_ids),),
     )
@@ -328,6 +352,7 @@ end
 
 function _zero_volume(pools::FixedMolecularPools)
     (
+        label = _empty_label_property(),
         R1 = GeometryLeafProperties(0.0),
         R2 = GeometryLeafProperties(0.0),
         off_resonance = GeometryLeafProperties(0.0),
@@ -398,7 +423,10 @@ function fix_properties(
 )
     validate_pool_references(group, molecular_pools)
     (
-        volume = _volume_properties(group, :inside, molecular_pools),
+        volume = merge(
+            _volume_properties(group, :inside, molecular_pools),
+            (label=_label_property(group, :inside),),
+        ),
         surface = _surface_properties(
             group,
             :surface,
@@ -445,7 +473,10 @@ function fix_properties(
         for field in _surface_fields_with_geometry_id
     ))
     (
-        volume = _volume_properties(group, :inside, molecular_pools),
+        volume = merge(
+            _volume_properties(group, :inside, molecular_pools),
+            (label=_label_property(group, :inside),),
+        ),
         surface,
     )
 end
@@ -470,6 +501,8 @@ function fix_properties(
     cylinder_indices = findall(connected_to .!= 0)
     endpoint_volume = _volume_properties(group, :inside, molecular_pools; indices=endpoint_indices)
     cylinder_volume = _volume_properties(group, :inside, molecular_pools; indices=cylinder_indices)
+    endpoint_label = _label_property(group, :inside, endpoint_indices)
+    cylinder_label = _label_property(group, :inside, cylinder_indices)
     endpoint_surface = _surface_properties(
         group, :surface, molecular_pools, endpoint_indices;
         geometry_ids,
@@ -480,11 +513,15 @@ function fix_properties(
         geometry_ids,
         permeability, dwell_time, surface_relaxivity, surface_density,
     )
-    volume = NamedTuple{_volume_fields}(Tuple(
+    volume_properties = NamedTuple{_volume_fields}(Tuple(
         any(use_spherical_endpoint) ?
             GeometryTupleProperties((getproperty(endpoint_volume, field), getproperty(cylinder_volume, field))) :
             getproperty(cylinder_volume, field)
         for field in _volume_fields
+    ))
+    volume = merge(volume_properties, (
+        label = any(use_spherical_endpoint) ?
+            GeometryTupleProperties((endpoint_label, cylinder_label)) : cylinder_label,
     ))
     surface = NamedTuple{_surface_fields}(Tuple(
         any(use_spherical_endpoint) ?
@@ -611,7 +648,12 @@ function fix_properties(
         surface_density,
     )
 
-    volume = inner_volume
+    volume = merge(inner_volume, (
+        label = GeometryTupleProperties((
+            _label_property(group, :inner_volume),
+            _label_property(group, :outer_volume),
+        )),
+    ))
     surface = NamedTuple{_surface_fields}(
         Tuple(GeometryTupleProperties((getproperty(inner_surface, field), getproperty(outer_surface, field)))
               for field in _surface_fields),

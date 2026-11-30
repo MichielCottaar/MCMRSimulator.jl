@@ -8,6 +8,7 @@ import .....Methods: get_rotation
 import .....MolecularPoolsConfig: PoolSpecificValues,
     NoPoolKey, SinglePoolKey, SymmetricPoolPairKey, normalize_pool_key, pool_value,
     pool_override, set_pool_value!, copy_pool_overrides!
+import ..ObstructionLabels: obstruction_label
 
 """
     Field{T}(name::Symbol[, description::String[, default_value::T]]; per_surface=false, per_volume=false, pool_specific=false, only_group=false, required=false)
@@ -116,6 +117,11 @@ function convert_value(::Type{T}, value) where {T}
         end
     end
 end
+
+convert_value(::Type{Symbol}, value::Symbol) = obstruction_label(value)
+convert_value(::Type{Symbol}, value::AbstractString) = obstruction_label(value)
+convert_value(::Type{Symbol}, value::AbstractVector) =
+    Union{Nothing, Symbol}[obstruction_label(item) for item in value]
 
 convert_value(T::Type{SMatrix{3, N, Float64, M}}, value) where {N, M} = T(get_rotation(value, N))
 
@@ -296,8 +302,8 @@ function Base.setindex!(fv::FieldValue{T}, value, index::Integer) where {T}
         if fv.field.required
             error("Cannot set nothing to obstruction in required $(fv.field)")
         end
-    elseif ~(value isa T)
-        value = T(value)
+    elseif T === Symbol || ~(value isa T)
+        value = convert_value(T, value)
     end
     fv.value[index] = value
 end

@@ -9,6 +9,7 @@ import Random
 import CSV
 import Tables
 import ...Geometries.User.Obstructions: Walls, Spheres, Cylinders, Annuli, BendyCylinder, fields, field_to_docs, Field, ObstructionGroup, FieldValue
+import ...Geometries.User.Obstructions: obstruction_label
 import ...Geometries.User.JSON: write_geometry, read_geometry_json
 import ...Geometries.User.RandomDistribution: random_positions_radii
 import ...Methods: get_rotation
@@ -46,6 +47,16 @@ function ArgParse.parse_item(::Type{FieldParser{T}}, text::AbstractString) where
         error("Expected just a row or column of numbers in $(text), got a whole table instead.")
     end
     return FieldParser{T}(T.(as_vec))
+end
+
+function ArgParse.parse_item(::Type{FieldParser{Symbol}}, text::AbstractString)
+    parse_label(value) = obstruction_label(Symbol(strip(value)))
+    for delimiter in (',', ':')
+        if delimiter in text
+            return FieldParser{Symbol}(parse_label.(split(text, delimiter)))
+        end
+    end
+    FieldParser{Symbol}(parse_label(text))
 end
 
 function ArgParse.parse_item(::Type{FieldParser{MVector{1, T}}}, text::AbstractString) where {T}

@@ -45,8 +45,10 @@ function obstruction_label(label::Symbol)
     label
 end
 
+obstruction_label(label::AbstractString) = obstruction_label(Symbol(label))
+
 obstruction_label(label) = throw(ArgumentError(
-    "obstruction labels must be SWC type IDs or Symbols, got $(typeof(label))",
+    "obstruction labels must be SWC type IDs or label names, got $(typeof(label))",
 ))
 
 """

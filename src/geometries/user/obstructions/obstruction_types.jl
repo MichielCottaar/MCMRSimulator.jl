@@ -47,6 +47,14 @@ function fields(ot::ObstructionType)
         Field{SMatrix{3, ot.ndim, Float64, 3 * ot.ndim}}(:rotation, "Rotation applied to all obstructions in group. Can be set to a matrix or one of :x, :y, or, :z (see [`MCMRSimulator.get_rotation`](@ref MCMRSimulator.Methods.get_rotation)).", default_rotation, only_group=true, required=true),
         Field{MVector{ot.ndim, Float64}}(:repeats, "Length scale on which the obstructions are repeated (um).", only_group=true),
         Field{Float64}(:grid_resolution, "Resolution of the grid that the volume is split up into (um). Defaults to roughly one grid element per obstruction.", only_group=true),
+        Field{Symbol}(
+            :label,
+            "SWC structural type label for each obstruction surface or volume.",
+            :undefined;
+            per_surface=true,
+            per_volume=true,
+            required=true,
+        ),
         property_fields...,
     ]
     if ot.include_shift
