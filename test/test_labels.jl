@@ -67,4 +67,24 @@
     triangle_labels = only(fixed_mesh.surface.label.properties).properties
     @test getfield.(triangle_labels, :value) == [:axon, :soma]
     @test fixed_mesh.volume.label.value === :custom_8
+
+    sim = mr.Simulation([], geometry=spheres, verbose=false)
+    @test mr.volume_labels(mr.Spin(position=[0.0, 0.0, 0.0]), sim) == Set([:soma, :custom_9])
+    @test mr.volume_labels(mr.Spin(position=[2.0, 0.0, 0.0]), sim) == Set{Symbol}()
+    snapshot = mr.Snapshot([[0.0, 0.0, 0.0], [2.0, 0.0, 0.0]])
+    @test mr.volume_labels(snapshot, sim) == [Set([:soma, :custom_9]), Set{Symbol}()]
+    @test mr.surface_label(mr.Spin(position=[0.0, 0.0, 0.0]), sim) === nothing
+
+    fixed_collision_geometry = sim.geometry
+    collision = mr.Geometries.Internal.detect_intersection(
+        fixed_collision_geometry,
+        SVector(2.0, 0.0, 0.0),
+        SVector(0.0, 0.0, 0.0),
+    )
+    reflection = mr.Reflections.Reflection(
+        collision, SVector(-1.0, 0.0, 0.0), 1.0, 0.0, 0.0,
+    )
+    bound_spin = mr.Spin([1.0, 0.0, 0.0], [mr.SpinOrientation()], reflection)
+    @test mr.surface_label(bound_spin, sim) === :axon
+    @test mr.surface_label(mr.Snapshot([bound_spin]), sim) == [:axon]
 end

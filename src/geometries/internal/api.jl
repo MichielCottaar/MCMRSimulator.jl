@@ -29,6 +29,7 @@ export FixedGeometry, Intersection, flip, IsInside, collision_normal,
     is_liminal,
     tortuosity_tensor,
     volume, surface,
+    surface_label, volume_labels,
     permeability_probability, max_directional_permeability_probability,
     maximum_relative_diffusivity,
     susceptibility_off_resonance, off_resonance_gradient
@@ -222,6 +223,16 @@ struct Intersection{T, PT}
 end
 
 """
+    surface_label(fixed_geometry, collision)
+
+Return the optional symbol label assigned to the surface at `collision`.
+"""
+surface_label(fixed_geometry::FixedGeometry, collision::Intersection) =
+    first(Properties.get_value(
+        fixed_geometry.surface.label, collision.property_indices, nothing,
+    ))
+
+"""
     flip(intersection)
 
 Flip an intersection to the opposite side of its surface while preserving its
@@ -292,6 +303,23 @@ struct IsInside{T, P}
 end
 
 IsInside(indices) = IsInside(indices, nothing)
+
+"""
+    volume_labels(fixed_geometry, inside)
+
+Return the set of non-`nothing` labels for the volumes containing `inside`.
+"""
+function volume_labels(fixed_geometry::FixedGeometry, inside::IsInside)
+    property_indices = isnothing(inside.inside_of) ? () :
+        isnothing(inside.property_indices) ?
+            sorted_property_indices(fixed_geometry, inside.inside_of) : inside.property_indices
+    labels = Set{Symbol}()
+    for index in property_indices
+        label = first(Properties.get_value(fixed_geometry.volume.label, index, nothing))
+        isnothing(label) || push!(labels, label)
+    end
+    labels
+end
 
 function property_cache_type(geometry::FixedGeometry)
     index_type = inside_indices_eltype(typeof(geometry.geometry))

@@ -49,6 +49,8 @@ export get_time
 
 import .Spins: position, longitudinal, transverse, phase, Spin, Snapshot, SpinOrientation, SpinOrientationSum, isinside, stuck, stuck_to, orientation, snr, FixedXoshiro, get_sequence, spin_sampling
 export position, longitudinal, transverse, phase, Spin, Snapshot, spin_sampling, isinside, stuck, stuck_to, orientation, snr, get_sequence
+import .Simulations: surface_label, volume_labels
+export surface_label, volume_labels
 @compat public SpinOrientation, SpinOrientationSum, FixedXoshiro
 
 import .TimeSteps: TimeStep
