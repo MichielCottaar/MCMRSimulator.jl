@@ -143,35 +143,29 @@ function read_swc(swc_file::SWCFile; swc_as_spheres=false, kwargs...)
     positions = [node.position for node in swc_file.nodes]
     labels = [_swc_type_label(node.type_id) for node in swc_file.nodes]
     if swc_as_spheres
-        values = merge(
-            (
-                position=positions,
-                radius=radii,
-                overlapping=true,
-                label_surface=labels,
-                label_inside=labels,
-            ),
-            kwargs,
+        return Spheres(;
+            position=positions,
+            radius=radii,
+            overlapping=true,
+            label_surface=labels,
+            label_inside=labels,
+            kwargs...,
         )
-        return Spheres(; values...)
     end
     node_indices = Dict(node.id => index for (index, node) in enumerate(swc_file.nodes))
     connected_to = [
         node.parent_id == -1 ? 0 : node_indices[node.parent_id]
         for node in swc_file.nodes
     ]
-    values = merge(
-        (
-            position=positions,
-            radius=radii,
-            connected_to=connected_to,
-            use_spherical_endpoint=true,
-            label_surface=labels,
-            label_inside=labels,
-        ),
-        kwargs,
+    FiniteCylinders(;
+        position=positions,
+        radius=radii,
+        connected_to=connected_to,
+        use_spherical_endpoint=true,
+        label_surface=labels,
+        label_inside=labels,
+        kwargs...,
     )
-    FiniteCylinders(; values...)
 end
 
 read_swc(in_file::Union{IO, AbstractString}; kwargs...) = read_swc(read_swc_raw(in_file); kwargs...)
