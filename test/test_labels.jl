@@ -1,60 +1,47 @@
 @testset "Obstruction labels" begin
-    labels = mr.Geometries.User.Obstructions.ObstructionLabels
-
-    @test labels.obstruction_label(0) === :undefined
-    @test labels.obstruction_label(1) === :soma
-    @test labels.obstruction_label(7) === :glia_processes
-    @test labels.obstruction_label(8) === :custom_8
-    @test labels.obstruction_label(:axon) === :axon
-    @test labels.obstruction_label("axon") === :axon
-    @test labels.obstruction_label(:custom_100) === :custom_100
-
-    @test labels.swc_type_id(:undefined) == 0
-    @test labels.swc_type_id(:axon) == 2
-    @test labels.swc_type_id(:custom) == 5
-    @test labels.swc_type_id(:custom_8) == 8
-    @test isnothing(labels.swc_type_id(:myelin))
-    @test labels.is_obstruction_label(:custom_8)
-    @test !labels.is_obstruction_label(:custom_7)
     parsed_labels = mr.CLI.Geometry.ArgParse.parse_item(
         mr.CLI.Geometry.FieldParser{Symbol},
-        "axon:custom_8",
+        "axon:myelin_layer",
     )
-    @test parsed_labels.value == [:axon, :custom_8]
-
-    @test_throws ArgumentError labels.obstruction_label(-1)
-    @test_throws ArgumentError labels.obstruction_label(:myelin)
-    @test_throws ArgumentError labels.obstruction_label(:custom_7)
-    @test labels.obstruction_label("axon") === :axon
+    @test parsed_labels.value == [:axon, :myelin_layer]
 
     spheres = mr.Spheres(radius=1.0, number=2)
-    @test spheres.label_surface.value === :undefined
-    @test spheres.label_inside.value === :undefined
-    spheres.label_surface = [:axon, :custom_8]
+    @test isnothing(spheres.label_surface.value)
+    @test isnothing(spheres.label_inside.value)
+    spheres.label_surface = [:axon, :myelin_layer]
     spheres.label_inside = [:soma, :custom_9]
-    @test spheres.label_surface.value == [:axon, :custom_8]
+    @test spheres.label_surface.value == [:axon, :myelin_layer]
     @test spheres.label_inside.value == [:soma, :custom_9]
-    @test_throws ArgumentError (spheres.label_surface = [:axon, :myelin])
-    @test_throws ArgumentError (spheres.label_surface = :custom_7)
+    @test_throws ArgumentError (spheres.label_surface = 5)
     @test_throws ErrorException (spheres.label_surface = [:axon])
     fixed_spheres = mr.Geometries.fix(spheres)
     @test getfield.(fixed_spheres.volume.label.properties, :value) == [:soma, :custom_9]
 
+    optional_spheres = mr.Spheres(
+        radius=1.0, number=2,
+        label_surface=[:axon, nothing],
+        label_inside=nothing,
+    )
+    fixed_optional_spheres = mr.Geometries.fix(optional_spheres)
+    @test getfield.(fixed_optional_spheres.surface.label.properties, :value) ==
+          Union{Nothing, Symbol}[:axon, nothing]
+    @test fixed_optional_spheres.volume.label.value === nothing
+
     annuli = mr.Annuli(
         inner=0.5, outer=1.0,
         label_inner_surface=:axon, label_outer_surface=:custom_9,
-        label_inner_volume=:soma, label_outer_volume=:basal_dendrite,
+        label_inner_volume=:soma,
     )
     @test annuli.label_inner_surface.value === :axon
     @test annuli.label_outer_surface.value === :custom_9
     @test annuli.label_inner_volume.value === :soma
-    @test annuli.label_outer_volume.value === :basal_dendrite
+    @test isnothing(annuli.label_outer_volume.value)
 
     fixed = mr.Geometries.fix(annuli)
     @test fixed.surface.label.properties[1].value === :axon
     @test fixed.surface.label.properties[2].value === :custom_9
     @test fixed.volume.label.properties[1].value === :soma
-    @test fixed.volume.label.properties[2].value === :basal_dendrite
+    @test isnothing(fixed.volume.label.properties[2].value)
 
     finite_cylinders = mr.FiniteCylinders(
         position=[[0, 0, 0], [1, 0, 0]],

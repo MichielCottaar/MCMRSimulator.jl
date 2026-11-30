@@ -9,7 +9,6 @@ import Random
 import CSV
 import Tables
 import ...Geometries.User.Obstructions: Walls, Spheres, Cylinders, Annuli, BendyCylinder, fields, field_to_docs, Field, ObstructionGroup, FieldValue
-import ...Geometries.User.Obstructions: obstruction_label
 import ...Geometries.User.JSON: write_geometry, read_geometry_json
 import ...Geometries.User.RandomDistribution: random_positions_radii
 import ...Methods: get_rotation
@@ -50,7 +49,7 @@ function ArgParse.parse_item(::Type{FieldParser{T}}, text::AbstractString) where
 end
 
 function ArgParse.parse_item(::Type{FieldParser{Symbol}}, text::AbstractString)
-    parse_label(value) = obstruction_label(Symbol(strip(value)))
+    parse_label(value) = Symbol(strip(value))
     for delimiter in (',', ':')
         if delimiter in text
             return FieldParser{Symbol}(parse_label.(split(text, delimiter)))

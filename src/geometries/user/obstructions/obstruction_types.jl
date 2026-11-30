@@ -49,11 +49,11 @@ function fields(ot::ObstructionType)
         Field{Float64}(:grid_resolution, "Resolution of the grid that the volume is split up into (um). Defaults to roughly one grid element per obstruction.", only_group=true),
         Field{Symbol}(
             :label,
-            "SWC structural type label for each obstruction surface or volume.",
-            :undefined;
+            "Optional symbol label for each obstruction surface or volume.",
+            nothing;
             per_surface=true,
             per_volume=true,
-            required=true,
+            required=false,
         ),
         property_fields...,
     ]

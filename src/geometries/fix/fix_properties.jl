@@ -70,25 +70,23 @@ function _property_node(values::Vector{Float64})
     GeometryVectorProperties(values)
 end
 
-function _label_property_node(values::AbstractVector{<:Union{Nothing, Symbol}})
-    all(!isnothing, values) || throw(ArgumentError(
-        "obstruction surface labels cannot be nothing",
-    ))
-    labels = Symbol[value for value in values]
-    isempty(labels) && return GeometryVectorProperties{Symbol, GeometryLeafProperties{Symbol}}(
-        GeometryLeafProperties{Symbol}[],
-    )
-    GeometryVectorProperties(labels)
+const _LabelValue = Union{Nothing, Symbol}
+const _LabelLeaf = GeometryLeafProperties{_LabelValue}
+
+_label_leaf(value) = _LabelLeaf(value)
+
+function _label_property_node(values::AbstractVector{_LabelValue})
+    leaves = _LabelLeaf[_label_leaf(value) for value in values]
+    GeometryVectorProperties{_LabelValue, _LabelLeaf}(leaves)
 end
 
-_empty_label_property() =
-    GeometryVectorProperties{Symbol, GeometryLeafProperties{Symbol}}(GeometryLeafProperties{Symbol}[])
+_empty_label_property() = _label_property_node(_LabelValue[])
 
 function _label_property(group, category::Symbol, indices=nothing)
     field_value = getproperty(group, Symbol(:label, "_", category))
     value = field_value.value
     if isglobal(field_value)
-        return GeometryLeafProperties(value)
+        return _label_leaf(value)
     end
     values = isnothing(indices) ? collect(value) : collect(value[indices])
     _label_property_node(values)

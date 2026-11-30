@@ -36,12 +36,17 @@ function _as_properties(value)
     GeometryLeafProperties(value)
 end
 
+_is_property_value_type(::Type{S}) where {S} =
+    isconcretetype(S) || (S isa Union && all(isconcretetype, Base.uniontypes(S)))
+
 function GeometryVectorProperties(properties::AbstractVector)
     children = [_as_properties(property) for property in properties]
     isempty(children) && throw(ArgumentError("cannot infer a property type from an empty vector"))
     G = typeof(children[1])
     S = eltype(children[1])
-    isconcretetype(S) || throw(ArgumentError("property type must be concrete"))
+    _is_property_value_type(S) || throw(ArgumentError(
+        "property type must be concrete or a union of concrete types",
+    ))
     all(typeof(property) === G for property in children) ||
         throw(ArgumentError("all vector children must have the same concrete type"))
     all(eltype(property) === S for property in children) ||
@@ -53,7 +58,9 @@ function GeometryTupleProperties(properties::Tuple)
     children = map(_as_properties, properties)
     isempty(children) && throw(ArgumentError("cannot infer a property type from an empty tuple"))
     S = eltype(children[1])
-    isconcretetype(S) || throw(ArgumentError("property type must be concrete"))
+    _is_property_value_type(S) || throw(ArgumentError(
+        "property type must be concrete or a union of concrete types",
+    ))
     all(eltype(property) === S for property in children) ||
         throw(ArgumentError("all property children must have the same concrete type"))
     properties = Tuple(children)
@@ -67,7 +74,9 @@ function GeometryPoolProperties(properties::Tuple; family=:either, free_count=0)
     children = map(_as_properties, properties)
     isempty(children) && throw(ArgumentError("cannot infer a property type from an empty pool tuple"))
     S = eltype(first(children))
-    isconcretetype(S) || throw(ArgumentError("property type must be concrete"))
+    _is_property_value_type(S) || throw(ArgumentError(
+        "property type must be concrete or a union of concrete types",
+    ))
     all(eltype(property) === S for property in children) || throw(ArgumentError(
         "all pool property children must have the same concrete value type",
     ))
