@@ -13,6 +13,23 @@ module LoadSWC
 import StaticArrays: SVector
 import ..Obstructions: FiniteCylinders, Spheres
 
+const SWC_TYPE_LABELS = (
+    :undefined,            # 0
+    :soma,                 # 1
+    :axon,                 # 2
+    :basal_dendrite,       # 3
+    :apical_dendrite,      # 4
+    :custom,               # 5
+    :unspecified_neurite,  # 6
+    :glia_processes,        # 7
+)
+
+function _swc_type_label(type_id::Integer)
+    type_id >= 0 || throw(ArgumentError("SWC type ID must be nonnegative, got $type_id"))
+    type_id < length(SWC_TYPE_LABELS) && return SWC_TYPE_LABELS[type_id + 1]
+    Symbol("custom_", string(type_id))
+end
+
 """One row of an SWC file."""
 struct SWCNode
     id::Int
@@ -111,7 +128,10 @@ end
 
 Read an SWC file and return a `FiniteCylinders` object with the node positions,
 radii, and parent connections. Set `swc_as_spheres=true` to load overlapping
-spheres without connecting cylinders.
+spheres without connecting cylinders. SWC type IDs are converted to symbols
+and used as both surface and volume labels; IDs greater than 7 become
+`:custom_N`. Explicit `label_surface` or `label_inside` keyword arguments
+override the labels from the file.
 
 See [`Spheres`](@ref) for the available keyword arguments. 
 
@@ -121,8 +141,19 @@ disable those connections and load only spherical endpoints.
 function read_swc(swc_file::SWCFile; swc_as_spheres=false, kwargs...)
     radii = [node.radius for node in swc_file.nodes]
     positions = [node.position for node in swc_file.nodes]
+    labels = [_swc_type_label(node.type_id) for node in swc_file.nodes]
     if swc_as_spheres
-        return Spheres(; position=positions, radius=radii, overlapping=true, kwargs...)
+        values = merge(
+            (
+                position=positions,
+                radius=radii,
+                overlapping=true,
+                label_surface=labels,
+                label_inside=labels,
+            ),
+            kwargs,
+        )
+        return Spheres(; values...)
     end
     node_indices = Dict(node.id => index for (index, node) in enumerate(swc_file.nodes))
     connected_to = [
@@ -135,6 +166,8 @@ function read_swc(swc_file::SWCFile; swc_as_spheres=false, kwargs...)
             radius=radii,
             connected_to=connected_to,
             use_spherical_endpoint=true,
+            label_surface=labels,
+            label_inside=labels,
         ),
         kwargs,
     )
