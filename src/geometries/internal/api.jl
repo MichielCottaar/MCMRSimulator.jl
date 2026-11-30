@@ -310,9 +310,13 @@ IsInside(indices) = IsInside(indices, nothing)
 Return the set of non-`nothing` labels for the volumes containing `inside`.
 """
 function volume_labels(fixed_geometry::FixedGeometry, inside::IsInside)
-    property_indices = isnothing(inside.inside_of) ? () :
-        isnothing(inside.property_indices) ?
-            sorted_property_indices(fixed_geometry, inside.inside_of) : inside.property_indices
+    property_indices = if !isnothing(inside.property_indices)
+        inside.property_indices
+    elseif !isnothing(inside.inside_of)
+        sorted_property_indices(fixed_geometry, inside.inside_of)
+    else
+        ()
+    end
     labels = Set{Symbol}()
     for index in property_indices
         label = first(Properties.get_value(fixed_geometry.volume.label, index, nothing))

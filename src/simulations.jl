@@ -92,33 +92,29 @@ spin_type(simulation::Simulation{N}, nsequences::Integer=N) where {N} =
     spin_type(simulation.geometry, Val(nsequences))
 spin_type(simulation::Simulation, nsequences::Val) = spin_type(simulation.geometry, nsequences)
 
-function isinside(simulation::Simulation, spin::Spin)
-    inside_property_indices = if !isnothing(spin.property_indices)
-        spin.property_indices
+function _inside_state(simulation::Simulation, spin::Spin)
+    if !isnothing(spin.property_indices)
+        IsInside(spin.isinside, spin.property_indices)
     elseif !isnothing(spin.isinside)
-        sorted_property_indices(simulation.geometry, spin.isinside)
+        IsInside(
+            spin.isinside,
+            sorted_property_indices(simulation.geometry, spin.isinside),
+        )
     else
         isinside_fixed(
             simulation.geometry,
             spin.position,
             previous_hit(spin.reflection),
-        ).property_indices
+        )
     end
-    return length(inside_property_indices)
+end
+
+function isinside(simulation::Simulation, spin::Spin)
+    length(_inside_state(simulation, spin).property_indices)
 end
 
 function isinside(simulation::Simulation, geometry::UserGeometry, spin::Spin)
-    inside_property_indices = if !isnothing(spin.property_indices)
-        spin.property_indices
-    elseif !isnothing(spin.isinside)
-        sorted_property_indices(simulation.geometry, spin.isinside)
-    else
-        isinside_fixed(
-            simulation.geometry,
-            spin.position,
-            previous_hit(spin.reflection),
-        ).property_indices
-    end
+    inside_property_indices = _inside_state(simulation, spin).property_indices
     geometry_ids = all_geometry_ids(geometry)
     sum(
         !isempty(intersect(geometry_ids, all_geometry_ids(simulation.geometry, property_index)))
@@ -156,16 +152,7 @@ Return the set of non-`nothing` labels for the volumes containing a spin. For a
 snapshot, return one set per spin.
 """
 function volume_labels(spin::Spin, simulation::Simulation)
-    inside = if !isnothing(spin.isinside) && !isnothing(spin.property_indices)
-        IsInside(spin.isinside, spin.property_indices)
-    elseif !isnothing(spin.isinside)
-        IsInside(spin.isinside, sorted_property_indices(simulation.geometry, spin.isinside))
-    else
-        isinside_fixed(
-            simulation.geometry, spin.position, previous_hit(spin.reflection),
-        )
-    end
-    volume_labels(simulation.geometry, inside)
+    volume_labels(simulation.geometry, _inside_state(simulation, spin))
 end
 
 volume_labels(snapshot::Snapshot, simulation::Simulation) =
