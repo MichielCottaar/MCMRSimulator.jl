@@ -26,58 +26,60 @@ volume_density(geometry, state, pool) =
 
 @testset "Global properties" begin
     props = mr.GlobalProperties(
-        pool=[:water],
+        free=[:water],
+        bound=[:membrane],
         cell=[:astrocyte, :neuron],
-        part=[:axon],
+        compartment=[:axon],
     )
-    @test props.axes.pool == (:water, nothing)
+    @test props.axes.free == (:water,)
+    @test props.axes.bound == (:membrane,)
     @test props.axes.cell == (:astrocyte, :neuron, nothing)
-    @test props.axes.part == (:axon, nothing)
     @test props.axes.compartment[end] === nothing
+    @test props.axes.layer == (1, 2, nothing)
     @test !hasproperty(props.axes, :inside)
+    @test mr.GlobalProperties(max_layer=4).axes.layer == (1, 2, 3, 4, nothing)
+    @test_throws ArgumentError mr.GlobalProperties(max_layer=0)
+    @test_throws ArgumentError mr.GlobalProperties(max_layer=1.5)
+    @test_throws ArgumentError mr.GlobalProperties(max_layer=true)
 
     props.R1[cell=:neuron, pool=:water] = 0.3
     @test props.R1[
-        pool=:water, cell=:neuron, part=:axon,
-        compartment=:intra_axonal,
+        pool=:water, cell=:neuron, compartment=:axon, layer=1,
     ] == 0.3
     @test props.R1[
-        pool=:water, cell=:astrocyte, part=:axon,
-        compartment=:intra_axonal,
+        pool=:water, cell=:astrocyte, compartment=:axon, layer=1,
     ] == 0.
+    props.R1[pool=:membrane, cell=:neuron] = 0.8
+    @test props.R1[
+        pool=:membrane, cell=:neuron, compartment=:axon, layer=2,
+    ] == 0.8
     props.R1[cell=:neuron, pool=:water, inside=true] = 0.6
     @test props.R1[
-        pool=:water, cell=:neuron, part=:axon,
-        compartment=:intra_axonal, inside=true,
+        pool=:water, cell=:neuron, compartment=:axon, layer=1, inside=true,
     ] == 0.6
     @test props.R1[
-        pool=:water, cell=:neuron, part=:axon,
-        compartment=:intra_axonal, inside=false,
+        pool=:water, cell=:neuron, compartment=:axon, layer=1, inside=false,
     ] == 0.3
 
     props.R2 = 0.1
-    props[part=:axon] += (R1=0.1, R2=0.4)
+    props[compartment=:axon] += (R1=0.1, R2=0.4)
     @test props.R1[
-        pool=:water, cell=:neuron, part=:axon,
-        compartment=:myelin,
+        pool=:water, cell=:neuron, compartment=:axon, layer=2,
     ] ≈ 0.4
     @test props.R1[
-        pool=:water, cell=:neuron, part=:axon,
-        compartment=:myelin, inside=true,
+        pool=:water, cell=:neuron, compartment=:axon, layer=2, inside=true,
     ] ≈ 0.7
     @test props.R2[
-        pool=:water, cell=nothing, part=:axon,
-        compartment=:myelin,
+        pool=:water, cell=nothing, compartment=:axon, layer=2,
     ] ≈ 0.5
 
-    props[part=nothing] = (diffusivity=2.,)
+    props[compartment=nothing] = (diffusivity=2.,)
     @test props.diffusivity[
-        pool=:water, cell=nothing, part=nothing,
-        compartment=:myelin,
+        pool=:water, cell=nothing, compartment=nothing, layer=2,
     ] == 2.
     props.permeability[inside=true, pool=:water, cell=:neuron] = 0.8
     @test props.permeability[
-        pool=:water, cell=:neuron, part=:axon, compartment=:myelin, inside=true,
+        pool=:water, cell=:neuron, compartment=:axon, layer=2, inside=true,
     ] == 0.8
     @test_throws ArgumentError (props.diffusivity[inside=true] = 1.)
     props.R2[:extracellular] += 0.2
@@ -87,12 +89,81 @@ volume_density(geometry, state, pool) =
     props.R2[:extracellular] = 0.7
     @test props.R2[:extracellular] == 0.7
 
+    props.free_exchange[
+        pool=:water, target_pool=:water, cell=:neuron, compartment=:axon,
+        layer=2,
+    ] = 0.4
+    @test props.free_exchange[
+        pool=:water, target_pool=:water, cell=:neuron, compartment=:axon,
+        layer=2,
+    ] == 0.4
+    props.bound_exchange[
+        pool=:membrane, target_pool=:membrane, cell=:neuron,
+        compartment=:axon, layer=2, inside=true,
+    ] = 0.5
+    @test props.bound_exchange[
+        pool=:membrane, target_pool=:membrane, cell=:neuron,
+        compartment=:axon, layer=2, inside=true,
+    ] == 0.5
+    props.dwell_time_from_free[
+        pool=:water, target_pool=:membrane, cell=:neuron,
+        compartment=:axon, layer=2, inside=false,
+    ] = 0.6
+    props.dwell_time_from_bound[
+        pool=:membrane, target_pool=:water, cell=:neuron,
+        compartment=:axon, layer=2, inside=true,
+    ] = 0.7
+    @test props.dwell_time_from_free[
+        pool=:water, target_pool=:membrane, cell=:neuron,
+        compartment=:axon, layer=2, inside=false,
+    ] == 0.6
+    @test props.dwell_time_from_bound[
+        pool=:membrane, target_pool=:water, cell=:neuron,
+        compartment=:axon, layer=2, inside=true,
+    ] == 0.7
+    @test_throws ArgumentError (
+        props.free_exchange[pool=:membrane, target_pool=:water] = 1.
+    )
+    @test_throws ArgumentError (
+        props.bound_exchange[pool=:water, target_pool=:membrane] = 1.
+    )
+    @test_throws ArgumentError (
+        props.dwell_time_from_free[pool=:membrane, target_pool=:water] = 1.
+    )
+    @test_throws ArgumentError (
+        props.R1[target_pool=:water] = 1.
+    )
+    @test_throws ArgumentError (
+        props.permeability[pool=:membrane] = 1.
+    )
+
+    full_display = sprint(show, MIME"text/plain"(), props)
+    property_display = sprint(show, MIME"text/plain"(), props.R1)
+    selected_display = sprint(show, MIME"text/plain"(), props[cell=:astrocyte])
+    selected_property_display =
+        sprint(show, MIME"text/plain"(), props[cell=:astrocyte].R1)
+    surface_display = sprint(show, MIME"text/plain"(), props[inside=true])
+    exchange_display =
+        sprint(show, MIME"text/plain"(), props[target_pool=:water])
+    @test occursin("R1.volume", full_display)
+    @test occursin("GlobalProperties.R1", property_display)
+    @test occursin("GlobalProperties(cell=:astrocyte)", selected_display)
+    @test occursin("GlobalProperties(cell=:astrocyte).R1", selected_property_display)
+    @test occursin("R1.volume", selected_property_display)
+    @test !occursin("\n    cell=", selected_property_display)
+    @test !occursin("diffusivity", surface_display)
+    @test !occursin("R1.volume", surface_display)
+    @test !occursin("R1", exchange_display)
+
     @test_throws MethodError mr.GlobalProperties(inside=[false, true])
     @test_throws ArgumentError mr.GlobalProperties(cell=[1])
     @test_throws ArgumentError mr.GlobalProperties(cell=[:neuron, :neuron])
-    @test_throws ArgumentError mr.GlobalProperties(part=[:axon, "axon"])
+    @test_throws ArgumentError mr.GlobalProperties(compartment=[:axon, "axon"])
     @test_throws ArgumentError mr.GlobalProperties(cell=[nothing])
     @test_throws ArgumentError mr.GlobalProperties(cell=[nothing, nothing])
+    @test_throws ArgumentError mr.GlobalProperties(
+        free=[:same], bound=[:same],
+    )
     @test_throws ArgumentError (props.R1[unknown_axis=:x] = 1.)
 end
 

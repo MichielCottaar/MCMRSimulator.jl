@@ -119,29 +119,33 @@ gap_value(::Property{:free_exchange}, ::Val{Nf}, ::Val{Nb}) where {Nf, Nb} =
 gap_value(::Property{:bound_exchange}, ::Val{Nf}, ::Val{Nb}) where {Nf, Nb} =
     zero(SVector{Nb, Float64})
 
-const _global_base_axes = (:pool, :cell, :part, :compartment)
-const _global_exchange_properties = (
-    :dwell_time_from_free, :dwell_time_from_bound, :free_exchange, :bound_exchange,
+const _global_label_axes = (:cell, :compartment)
+const _global_exchange_pool_families = (
+    free_exchange=(:free, :free),
+    bound_exchange=(:bound, :bound),
+    dwell_time_from_free=(:free, :bound),
+    dwell_time_from_bound=(:bound, :free),
 )
 
 """
-    GlobalProperties(; pool=[:water, :bound], target_pool=pool,
-        cell=Symbol[], part=[:soma, :axon, :dendrite],
-        compartment=[:intra_axonal, :myelin])
+    GlobalProperties(; free=[:water], bound=[:membrane],
+        cell=Symbol[], compartment=[:soma, :axon, :dendrite], max_layer=2)
 
 Mutable, labeled multidimensional storage for global MRI and collision
-properties. Each axis is supplied as an ordered collection of labels; `nothing`
-is appended to every label axis and always sorts last. Surface properties have
-an `inside::Bool` axis, fixed to `false` and `true`; it is not configurable and
-does not appear on volume properties. Exchange properties additionally have a
-`target_pool` axis.
+properties. `free` and `bound` name the available pools in each family.
+`cell` and `compartment` are ordered label axes; `nothing` is appended to each
+and always sorts last. The `layer` axis contains `1:max_layer`, followed by
+`nothing`; layer 1 is the innermost layer. Surface properties have an `inside::Bool` axis,
+fixed to `false` and `true`; it is not configurable and does not appear on
+volume properties. Exchange properties have `pool` and `target_pool` axes
+whose families depend on the exchange parameter.
 
 Property values can be broadcast or assigned through named axes:
 
 ```julia
 props.R1[cell=:neuron, pool=:water] = 0.3
 props.R2 = 0.1
-props[part=:axon] += (R1=0.1, R2=0.4)
+props[compartment=:axon] += (R1=0.1, R2=0.4)
 ```
 
 `:extracellular` is a special scalar entry stored outside the labeled arrays:
@@ -171,7 +175,7 @@ function _ordered_labels(values, axis::Symbol; include_nothing=true)
             end
         end
         value isa Symbol || value isa AbstractString || throw(ArgumentError(
-            "labels on the $axis axis must be Symbols, Strings, or nothing",
+            "labels on the $axis axis must be Symbols or Strings",
         ))
         label = value isa Symbol ? value : Symbol(value)
         label in seen && throw(ArgumentError(
@@ -184,19 +188,28 @@ function _ordered_labels(values, axis::Symbol; include_nothing=true)
 end
 
 function GlobalProperties(;
-    pool=[:water, :bound],
-    target_pool=pool,
+    free=[:water],
+    bound=[:membrane],
     cell=Symbol[],
-    part=[:soma, :axon, :dendrite],
-    compartment=[:intra_axonal, :myelin],
+    compartment=[:soma, :axon, :dendrite],
+    max_layer=2,
 )
+    max_layer isa Integer && !(max_layer isa Bool) && max_layer >= 1 ||
+        throw(ArgumentError(
+        "max_layer must be a positive integer",
+    ))
+    max_layer = Int(max_layer)
     axes = (
-        pool=_ordered_labels(pool, :pool),
-        target_pool=_ordered_labels(target_pool, :target_pool),
+        free=_ordered_labels(free, :free; include_nothing=false),
+        bound=_ordered_labels(bound, :bound; include_nothing=false),
         cell=_ordered_labels(cell, :cell),
-        part=_ordered_labels(part, :part),
         compartment=_ordered_labels(compartment, :compartment),
+        layer=(Tuple(1:max_layer)..., nothing),
     )
+    duplicated_pools = intersect(axes.free, axes.bound)
+    isempty(duplicated_pools) || throw(ArgumentError(
+        "pool names must be unique across free and bound pools: $(collect(duplicated_pools))",
+    ))
     values = Dict{Symbol, Any}()
     for name in keys(ALL_PROPERTIES)
         property = ALL_PROPERTIES[name]
@@ -210,15 +223,41 @@ function GlobalProperties(;
     GlobalProperties(axes, values, extracellular)
 end
 
+function _pool_families(name::Symbol)
+    has_free = for_free_pool(ALL_PROPERTIES[name])
+    has_bound = for_bound_pool(ALL_PROPERTIES[name])
+    has_free, has_bound
+end
+
+function _property_axis_values(axes::NamedTuple, name::Symbol, axis::Symbol)
+    if axis === :pool
+        free, bound = _pool_families(name)
+        pools = free && bound ? (axes.free..., axes.bound...) :
+                free ? axes.free : bound ? axes.bound : ()
+        return pools
+    elseif axis === :target_pool
+        families = getproperty(_global_exchange_pool_families, name)
+        return getproperty(axes, families[2])
+    elseif axis === :layer
+        return axes.layer
+    elseif axis in _global_label_axes
+        return getproperty(axes, axis)
+    elseif axis === :inside
+        return (false, true)
+    end
+    throw(ArgumentError("unknown property axis $axis for $name"))
+end
+
 function _property_axes(name::Symbol, context::Symbol)
-    axes = _global_base_axes
-    name in _global_exchange_properties && (axes = (:pool, :target_pool, :cell, :part, :compartment))
+    axes = (:pool, _global_label_axes..., :layer)
+    haskey(_global_exchange_pool_families, name) &&
+        (axes = (:pool, :target_pool, _global_label_axes..., :layer))
     context === :surface ? (axes..., :inside) : axes
 end
 
 function _property_shape(axes::NamedTuple, name::Symbol, context::Symbol)
     Tuple(
-        axis === :inside ? 2 : length(getproperty(axes, axis))
+        length(_property_axis_values(axes, name, axis))
         for axis in _property_axes(name, context)
     )
 end
@@ -226,7 +265,10 @@ end
 struct GlobalProperty
     owner::GlobalProperties
     name::Symbol
+    selectors::NamedTuple
 end
+GlobalProperty(owner::GlobalProperties, name::Symbol) =
+    GlobalProperty(owner, name, NamedTuple())
 
 struct GlobalPropertiesSelection
     owner::GlobalProperties
@@ -273,7 +315,9 @@ function _axis_indices(
             label ? 2 : 1
         else
             label = getproperty(selectors, axis)
-            labels = getproperty(getfield(properties, :axes), axis)
+            labels = _property_axis_values(
+                getfield(properties, :axes), name, axis,
+            )
             index = findfirst(isequal(label), labels)
             isnothing(index) && throw(ArgumentError(
                 "label $(repr(label)) is not present on the $axis axis",
@@ -284,7 +328,6 @@ function _axis_indices(
 end
 
 function _property_contexts(name::Symbol, selectors::NamedTuple; write=false)
-    values = nothing
     property = ALL_PROPERTIES[name]
     has_volume = is_volume_property(property)
     has_surface = is_surface_property(property)
@@ -304,7 +347,11 @@ function _property_contexts(name::Symbol, selectors::NamedTuple; write=false)
     ()
 end
 
+_merge_selectors(existing::NamedTuple, added::NamedTuple) =
+    merge(existing, added)
+
 function _property_selection(property::GlobalProperty, selectors::NamedTuple)
+    selectors = _merge_selectors(property.selectors, selectors)
     contexts = _property_contexts(property.name, selectors)
     isempty(contexts) && throw(ArgumentError("unknown property $(property.name)"))
     context = only(contexts)
@@ -317,6 +364,7 @@ Base.getindex(property::GlobalProperty; selectors...) =
     _property_selection(property, (; selectors...))
 
 function _set_property_selection!(property::GlobalProperty, value, selectors::NamedTuple)
+    selectors = _merge_selectors(property.selectors, selectors)
     contexts = _property_contexts(property.name, selectors; write=true)
     for context in contexts
         indices = _axis_indices(property.owner, property.name, context, selectors)
@@ -327,6 +375,7 @@ function _set_property_selection!(property::GlobalProperty, value, selectors::Na
 end
 
 function _add_property_selection!(property::GlobalProperty, value, selectors::NamedTuple)
+    selectors = _merge_selectors(property.selectors, selectors)
     contexts = _property_contexts(property.name, selectors; write=true)
     for context in contexts
         indices = _axis_indices(property.owner, property.name, context, selectors)
@@ -389,10 +438,219 @@ end
 function Base.getproperty(selection::GlobalPropertiesSelection, name::Symbol)
     name in fieldnames(GlobalPropertiesSelection) && return getfield(selection, name)
     haskey(ALL_PROPERTIES, name) || return getfield(selection, name)
-    _property_selection(
-        GlobalProperty(getfield(selection, :owner), name),
+    GlobalProperty(
+        getfield(selection, :owner),
+        name,
         getfield(selection, :selectors),
     )
 end
+
+function Base.setproperty!(selection::GlobalPropertiesSelection, name::Symbol, value)
+    haskey(ALL_PROPERTIES, name) || return setfield!(selection, name, value)
+    _set_property_selection!(
+        GlobalProperty(
+            getfield(selection, :owner),
+            name,
+            getfield(selection, :selectors),
+        ),
+        value,
+        NamedTuple(),
+    )
+    value
+end
+
+function _display_property_array(
+    property::GlobalProperty,
+    context::Symbol,
+)
+    selectors = property.selectors
+    axes = _property_axes(property.name, context)
+    indices = _axis_indices(property.owner, property.name, context, selectors)
+    source = getproperty(getfield(property.owner, :values)[property.name], context)
+    data = getindex(source, indices...)
+    remaining_axes = Symbol[
+        axis for (axis, index) in zip(axes, indices) if index isa Colon
+    ]
+    remaining_values = [
+        _property_axis_values(getfield(property.owner, :axes), property.name, axis)
+        for axis in remaining_axes
+    ]
+    data, remaining_axes, remaining_values
+end
+
+function _collapse_constant_axes(data, axis_names, axis_values)
+    data isa Number && return data, Symbol[], Vector{Any}[]
+    for dimension in reverse(1:ndims(data))
+        first_slice = selectdim(data, dimension, first(axes(data, dimension)))
+        if all(
+            index -> isequal(
+                selectdim(data, dimension, index),
+                first_slice,
+            ),
+            axes(data, dimension),
+        )
+            data = first_slice
+            deleteat!(axis_names, dimension)
+            deleteat!(axis_values, dimension)
+        end
+    end
+    ndims(data) == 0 ? data[] : data, axis_names, axis_values
+end
+
+function _is_default_value(value)
+    value isa Number && return iszero(value)
+    all(iszero, value)
+end
+
+function _show_axis_label(io::IO, name::Symbol, value)
+    print(io, name, "=", repr(value))
+end
+
+function _show_property_values(
+    io::IO,
+    property::GlobalProperty;
+    include_defaults::Bool,
+    max_rows::Int=20,
+)
+    contexts = if hasproperty(property.selectors, :inside)
+        (:surface,)
+    else
+        values = getfield(property.owner, :values)[property.name]
+        Tuple(
+            context for (context, data) in
+                ((:volume, values.volume), (:surface, values.surface))
+            if !isnothing(data)
+        )
+    end
+    values = getfield(property.owner, :values)[property.name]
+    any_printed = false
+    for context in contexts
+        data = getproperty(values, context)
+        isnothing(data) && continue
+        selected, axis_names, axis_values =
+            _display_property_array(property, context)
+        !include_defaults && _is_default_value(selected) && continue
+        selected, axis_names, axis_values =
+            _collapse_constant_axes(selected, axis_names, axis_values)
+        any_printed = true
+        print(io, "  ", property.name, ".", context)
+        if selected isa Number
+            println(io, " = ", selected)
+            continue
+        end
+        println(io, "[", join(string.(axis_names), ", "), "] =")
+        count = 0
+        total = length(selected)
+        for index in CartesianIndices(selected)
+            count += 1
+            if count > max_rows
+                println(io, "    … ", total - max_rows, " more values")
+                break
+            end
+            labels = Tuple(axis_values[dimension][index[dimension]] for
+                           dimension in eachindex(axis_names))
+            print(io, "    ")
+            for (dimension, name) in enumerate(axis_names)
+                dimension > 1 && print(io, ", ")
+                _show_axis_label(io, name, labels[dimension])
+            end
+            println(io, " => ", selected[index])
+        end
+    end
+
+    if !hasproperty(property.selectors, :inside) && !isempty(contexts)
+        extracellular = getfield(property.owner, :extracellular)[property.name]
+        if include_defaults || !iszero(extracellular)
+            println(io, "  ", property.name, ".extracellular = ", extracellular)
+            any_printed = true
+        end
+    end
+    any_printed
+end
+
+function _supports_global_selection(
+    properties::GlobalProperties,
+    name::Symbol,
+    selectors::NamedTuple,
+)
+    property = ALL_PROPERTIES[name]
+    contexts = if hasproperty(selectors, :inside)
+        is_surface_property(property) ? (:surface,) : ()
+    else
+        Tuple(
+            context for (context, present) in
+                ((:volume, is_volume_property(property)),
+                 (:surface, is_surface_property(property))) if present
+        )
+    end
+    for context in contexts
+        axes = _property_axes(name, context)
+        all(key -> key in axes, keys(selectors)) || continue
+        all(pairs(selectors)) do (axis, label)
+            axis === :inside ? label isa Bool :
+                label in _property_axis_values(getfield(properties, :axes), name, axis)
+        end && return true
+    end
+    false
+end
+
+function _show_global_properties(
+    io::IO,
+    properties::GlobalProperties;
+    selectors::NamedTuple=NamedTuple(),
+    only_property::Union{Nothing, Symbol}=nothing,
+    include_defaults::Bool=false,
+)
+    if isnothing(only_property)
+        print(io, "GlobalProperties")
+        !isempty(selectors) && print(io, "(", join(
+            ("$key=$(repr(value))" for (key, value) in pairs(selectors)), ", ",
+        ), ")")
+        println(io)
+    else
+        print(io, "GlobalProperties")
+        !isempty(selectors) && print(io, "(", join(
+            ("$key=$(repr(value))" for (key, value) in pairs(selectors)), ", ",
+        ), ")")
+        println(io, ".", only_property)
+    end
+
+    property_names = isnothing(only_property) ?
+        collect(keys(ALL_PROPERTIES)) : [only_property]
+    any_printed = false
+    for name in property_names
+        haskey(ALL_PROPERTIES, name) || continue
+        _supports_global_selection(properties, name, selectors) || continue
+        property = GlobalProperty(properties, name, selectors)
+        any_printed |= _show_property_values(
+            io, property; include_defaults=include_defaults,
+        )
+    end
+    any_printed || println(io, "  (no non-default values)")
+    nothing
+end
+
+Base.show(io::IO, properties::GlobalProperties) =
+    print(io, "GlobalProperties(", join(string.(keys(getfield(properties, :axes))), ", "), ")")
+
+Base.show(io::IO, property::GlobalProperty) =
+    print(io, "GlobalProperties.", property.name)
+
+Base.show(io::IO, selection::GlobalPropertiesSelection) =
+    print(io, "GlobalProperties view ", repr(selection.selectors))
+
+Base.show(io::IO, ::MIME"text/plain", properties::GlobalProperties) =
+    _show_global_properties(io, properties)
+
+Base.show(io::IO, ::MIME"text/plain", property::GlobalProperty) =
+    _show_global_properties(
+        io, property.owner; selectors=property.selectors,
+        only_property=property.name, include_defaults=true,
+    )
+
+Base.show(io::IO, ::MIME"text/plain", selection::GlobalPropertiesSelection) =
+    _show_global_properties(
+        io, selection.owner; selectors=selection.selectors,
+    )
 
 end
