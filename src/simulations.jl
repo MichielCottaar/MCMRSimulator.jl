@@ -11,13 +11,12 @@ import ..Spins: Spin, Snapshot, SpinOrientation, UserGeometry, isinside, static_
 import ..Methods: get_time
 import ..TimeSteps: TimeStep
 import ..SequenceParts: SequenceWaveform, MultSequencePart, parts
-import ..Properties: Property
-import ..MolecularPoolsConfig: MolecularPools, FixedMolecularPools
+import ..Properties: Property, GlobalProperties
 
 
 """
     Simulation(
-        sequences; geometry=[], molecular_pools=nothing, diffusivity=3.,
+        sequences; geometry=[], properties=nothing, diffusivity=3.,
         R1=0, T1=Inf, R2=0, T2=Inf, off_resonance=0, MT_fraction=0, permeability=0,, 
         timestep=<default parameters>,
     )
@@ -28,7 +27,7 @@ Defines the setup of the simulation and stores the output of the run.
 ## General parameters:
 - `sequences`: One or more sequences. During the spin random walk the simulation will keep track of the spin magnetisations for all of the provided sequences. Sequences can be filenames of `pulseq` files or `KomaMRIFiles.Sequence` objects.
 - `geometry`: Set of obstructions, which can be used to restrict the diffusion, produce off-resonance fields, alter the local T1/T2 relaxation, and as sources of magnetisation transfer.
-- `molecular_pools`: optional [`MolecularPools`](@ref) configuration for this simulation. If omitted, the default free and bound pools are used. It cannot be supplied when `geometry` is already fixed.
+- `properties`: optional [`GlobalProperties`](@ref) containing the global MRI and collision properties and free/bound pool axes. If omitted, one is created from the MRI and collision keywords. Supply either `properties` or those keywords, not both.
 - `diffusivity`: Fallback rate of the random motion in μm²/ms for free pools that do not specify their own value (default: 3). Within the geometry this can be reduced by setting `relative_diffusivity`.
 - `verbose`: set to false to silence descriptions of the simulation parameters (default: true).
 - `debug`: set to true to collect diagnostics from debug-enabled intersection grids (default: false).
@@ -38,11 +37,11 @@ These parameters determine the evolution and relaxation of the spin magnetisatio
 - `R1`/`T1`: sets the longitudinal relaxation rate (R1 in kHz) or relaxation time (T1=1/R1 in ms). This determines how fast the longitudinal magnetisation returns to its equilibrium value of 1.
 - `R2`/`T2`: sets the transverse relaxation rate (R2 in kHz) or relaxation time (T2=1/R2 in ms). This determines how fast the transverse magnetisation is lost.
 - `off_resonance`: Size of the off-resonance field in this voxel in kHz.
-These MRI properties can be overriden for specific pools and/or inside specific components in the geometr.y
+These MRI properties can be overridden by entries in `properties`.
 
 ## Collision parameters
 These parameters determine how parameters behave when hitting the `geometry`.
-They can be overriden for individual pools and/or objects.
+They can be overridden by entries in `properties`.
 - `MT_fraction`: the fraction of magnetisation transfered between the obstruction and the water spin at each collision.
 - `permeability`: the rate of spins passing through the surface in arbitrary units (set to infinity for fully permeable surface).
 - `surface_density`: Density of spins stuck on the surface relative to the volume density of hte free water.
@@ -184,56 +183,51 @@ stuck(simulation::Simulation, geometry::UserGeometry, snapshot::Snapshot) = [
 
 function Simulation(
     sequences;
-    diffusivity=3.,
+    diffusivity=nothing,
     geometry=[],
-    molecular_pools::Union{Nothing, MolecularPools, FixedMolecularPools}=nothing,
-    permeability=0.,
-    surface_density=0.,
-    dwell_time=0.,
-    surface_relaxivity=0.,
-    R1=0.,
-    R2=0.,
-    off_resonance=0.,
+    properties::Union{Nothing, GlobalProperties}=nothing,
+    permeability=nothing,
+    surface_density=nothing,
+    dwell_time=nothing,
+    surface_relaxivity=nothing,
+    R1=nothing,
+    R2=nothing,
+    off_resonance=nothing,
     verbose=true,
     debug=false,
     timestep=(),
 )
+    property_keywords = (;
+        diffusivity, permeability, surface_density, dwell_time,
+        surface_relaxivity, R1, R2, off_resonance,
+    )
+    if isnothing(properties)
+        properties = GlobalProperties()
+        properties.diffusivity = something(diffusivity, 3.)
+        properties.permeability = something(permeability, 0.)
+        properties.surface_density = something(surface_density, 0.)
+        dwell_time_value = something(dwell_time, 0.)
+        properties.dwell_time_from_free = dwell_time_value
+        properties.dwell_time_from_bound = dwell_time_value
+        properties.surface_relaxivity = something(surface_relaxivity, 0.)
+        properties.R1 = something(R1, 0.)
+        properties.R2 = something(R2, 0.)
+        properties.off_resonance = something(off_resonance, 0.)
+    else
+        supplied_keywords = Symbol[
+            name for (name, value) in pairs(property_keywords) if !isnothing(value)
+        ]
+        isempty(supplied_keywords) || throw(ArgumentError(
+            "`properties` cannot be supplied together with MRI/collision property keywords: " *
+            join(string.(supplied_keywords), ", "),
+        ))
+    end
+
     flatten = !isa(sequences, AbstractVector)
     if flatten
         sequences = [sequences]
     end
-    if geometry isa FixedGeometry
-        isnothing(molecular_pools) || throw(ArgumentError(
-            "molecular_pools cannot be supplied when geometry is already fixed",
-        ))
-        geometry = fix(
-            geometry;
-            diffusivity,
-            R1,
-            R2,
-            off_resonance,
-            permeability,
-            surface_density,
-            dwell_time,
-            surface_relaxivity,
-            debug,
-        )
-    else
-        pools = isnothing(molecular_pools) ? MolecularPools() : molecular_pools
-        geometry = fix(
-            geometry,
-            pools;
-            diffusivity,
-            R1,
-            R2,
-            off_resonance,
-            permeability,
-            surface_density,
-            dwell_time,
-            surface_relaxivity,
-            debug,
-        )
-    end
+    geometry = fix(geometry, properties; debug)
 
     maximum_pool_diffusivity = maximum(
         (pool.diffusivity for pool in geometry.molecular_pools.free);
