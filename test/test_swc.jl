@@ -27,33 +27,28 @@
         @test finite_cylinders[2].radius == 0.5
         @test finite_cylinders[1].connected_to == 0
         @test finite_cylinders[2].connected_to == 1
-        @test finite_cylinders.label_surface.value ==
-              [:soma, :basal_dendrite, :apical_dendrite]
-        @test finite_cylinders.label_inside.value ==
+        @test finite_cylinders.compartment.value ==
               [:soma, :basal_dendrite, :apical_dendrite]
         @test mr.read_geometry(IOBuffer(swc_text)) isa mr.FiniteCylinders
         spheres_only = mr.read_geometry(IOBuffer(swc_text); format=:swc, swc_as_spheres=true)
         @test spheres_only isa mr.Spheres
         @test length(spheres_only) == 3
-        @test spheres_only.label_surface.value == finite_cylinders.label_surface.value
-        @test spheres_only.label_inside.value == finite_cylinders.label_inside.value
+        @test spheres_only.compartment.value == finite_cylinders.compartment.value
 
         overridden_labels = mr.read_swc(
             IOBuffer(swc_text);
-            label_surface=:custom_surface,
+            compartment=:custom_surface,
         )
-        @test overridden_labels.label_surface.value === :custom_surface
-        @test overridden_labels.label_inside.value == finite_cylinders.label_inside.value
+        @test overridden_labels.compartment.value === :custom_surface
 
         custom_types = mr.read_swc(
             IOBuffer(join(("$(index) $(index - 1) $(index) 0 0 1 $(index == 1 ? -1 : 1)"
                            for index in 1:9), "\n")),
         )
-        @test custom_types.label_surface.value == [
+        @test custom_types.compartment.value == [
             nothing, :soma, :axon, :basal_dendrite, :apical_dendrite,
             :custom, :neurite, :process, :custom_8,
         ]
-        @test custom_types.label_inside.value == custom_types.label_surface.value
 
         ply_text = """
         ply

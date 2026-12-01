@@ -14,7 +14,7 @@ _volume_default(field::Symbol) = field in _volume_factor_fields ? 1. : 0.
 const _surface_fields = (
     :R1, :R2, :off_resonance, :permeability, :surface_relaxivity,
     :dwell_time_from_free, :dwell_time_from_bound,
-    :surface_density, :bound_exchange, :label,
+    :surface_density, :bound_exchange, :compartment,
 )
 const _surface_fields_with_geometry_id = (_surface_fields..., :geometry_id)
 
@@ -82,8 +82,10 @@ end
 
 _empty_label_property() = _label_property_node(_LabelValue[])
 
-function _label_property(group, category::Symbol, indices=nothing)
-    field_value = getproperty(group, Symbol(:label, "_", category))
+_cell_property(group) = _label_leaf(group.cell.value)
+
+function _compartment_property(group, category::Symbol, indices=nothing)
+    field_value = group.compartment
     value = field_value.value
     if isglobal(field_value)
         return _label_leaf(value)
@@ -342,7 +344,7 @@ function _surface_properties(
         NamedTuple{_surface_fields}((
             bound_values[1], bound_values[2], bound_values[3], free_values[1], free_values[2],
             dwell_time_from_free, dwell_time_from_bound,
-            bound_values[4], bound_exchange, _label_property(group, category, indices),
+            bound_values[4], bound_exchange, _compartment_property(group, category, indices),
         )),
         (geometry_id=geometry_id_properties(selected_ids),),
     )
@@ -350,7 +352,7 @@ end
 
 function _zero_volume(pools::FixedMolecularPools)
     (
-        label = _empty_label_property(),
+        compartment = _empty_label_property(),
         R1 = GeometryLeafProperties(0.0),
         R2 = GeometryLeafProperties(0.0),
         off_resonance = GeometryLeafProperties(0.0),
@@ -423,7 +425,8 @@ function fix_properties(
     (
         volume = merge(
             _volume_properties(group, :inside, molecular_pools),
-            (label=_label_property(group, :inside),),
+            (compartment=_compartment_property(group, :inside),),
+            (cell=_cell_property(group),),
         ),
         surface = _surface_properties(
             group,
@@ -473,7 +476,8 @@ function fix_properties(
     (
         volume = merge(
             _volume_properties(group, :inside, molecular_pools),
-            (label=_label_property(group, :inside),),
+            (compartment=_compartment_property(group, :inside),),
+            (cell=_cell_property(group),),
         ),
         surface,
     )
@@ -499,8 +503,8 @@ function fix_properties(
     cylinder_indices = findall(connected_to .!= 0)
     endpoint_volume = _volume_properties(group, :inside, molecular_pools; indices=endpoint_indices)
     cylinder_volume = _volume_properties(group, :inside, molecular_pools; indices=cylinder_indices)
-    endpoint_label = _label_property(group, :inside, endpoint_indices)
-    cylinder_label = _label_property(group, :inside, cylinder_indices)
+    endpoint_label = _compartment_property(group, :inside, endpoint_indices)
+    cylinder_label = _compartment_property(group, :inside, cylinder_indices)
     endpoint_surface = _surface_properties(
         group, :surface, molecular_pools, endpoint_indices;
         geometry_ids,
@@ -518,9 +522,9 @@ function fix_properties(
         for field in _volume_fields
     ))
     volume = merge(volume_properties, (
-        label = any(use_spherical_endpoint) ?
+        compartment = any(use_spherical_endpoint) ?
             GeometryTupleProperties((endpoint_label, cylinder_label)) : cylinder_label,
-    ))
+    ), (cell=_cell_property(group),))
     surface = NamedTuple{_surface_fields}(Tuple(
         any(use_spherical_endpoint) ?
             GeometryTupleProperties((getproperty(endpoint_surface, field), getproperty(cylinder_surface, field))) :
@@ -541,7 +545,7 @@ function fix_properties(
 )
     validate_pool_references(group, molecular_pools)
     (
-        volume = _zero_volume(molecular_pools),
+        volume = merge(_zero_volume(molecular_pools), (cell=_cell_property(group),)),
         surface = _surface_properties(
             group,
             :surface,
@@ -647,11 +651,11 @@ function fix_properties(
     )
 
     volume = merge(inner_volume, (
-        label = GeometryTupleProperties((
-            _label_property(group, :inner_volume),
-            _label_property(group, :outer_volume),
+        compartment = GeometryTupleProperties((
+            _compartment_property(group, :inner_volume),
+            _compartment_property(group, :outer_volume),
         )),
-    ))
+    ), (cell=_cell_property(group),))
     surface = NamedTuple{_surface_fields}(
         Tuple(GeometryTupleProperties((getproperty(inner_surface, field), getproperty(outer_surface, field)))
               for field in _surface_fields),

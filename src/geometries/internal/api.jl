@@ -225,11 +225,11 @@ end
 """
     surface_label(fixed_geometry, collision)
 
-Return the optional symbol label assigned to the surface at `collision`.
+Return the optional compartment assigned to the obstruction at `collision`.
 """
 surface_label(fixed_geometry::FixedGeometry, collision::Intersection) =
     first(Properties.get_value(
-        fixed_geometry.surface.label, collision.property_indices, nothing,
+        fixed_geometry.surface.compartment, collision.property_indices, nothing,
     ))
 
 """
@@ -307,7 +307,7 @@ IsInside(indices) = IsInside(indices, nothing)
 """
     volume_labels(fixed_geometry, inside)
 
-Return the set of non-`nothing` labels for the volumes containing `inside`.
+Return the set of non-`nothing` compartments for the volumes containing `inside`.
 """
 function volume_labels(fixed_geometry::FixedGeometry, inside::IsInside)
     property_indices = if !isnothing(inside.property_indices)
@@ -319,7 +319,7 @@ function volume_labels(fixed_geometry::FixedGeometry, inside::IsInside)
     end
     labels = Set{Symbol}()
     for index in property_indices
-        label = first(Properties.get_value(fixed_geometry.volume.label, index, nothing))
+        label = first(Properties.get_value(fixed_geometry.volume.compartment, index, nothing))
         isnothing(label) || push!(labels, label)
     end
     labels

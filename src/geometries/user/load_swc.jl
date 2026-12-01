@@ -129,10 +129,10 @@ end
 Read an SWC file and return a `FiniteCylinders` object with the node positions,
 radii, and parent connections. Set `swc_as_spheres=true` to load overlapping
 spheres without connecting cylinders. SWC type IDs are converted to symbols
-and used as both surface and volume labels. Type ID 0 (undefined) becomes
+and used as each obstruction's `compartment`. Type ID 0 (undefined) becomes
 `nothing`; IDs 5, 6, and 7 map to `:custom`, `:neurite`, and `:process`.
-IDs greater than 7 become `:custom_N`. Explicit `label_surface` or
-`label_inside` keyword arguments override the labels from the file.
+IDs greater than 7 become `:custom_N`. An explicit `compartment` keyword
+overrides the labels from the file.
 
 See [`Spheres`](@ref) for the available keyword arguments. 
 
@@ -148,8 +148,7 @@ function read_swc(swc_file::SWCFile; swc_as_spheres=false, kwargs...)
             position=positions,
             radius=radii,
             overlapping=true,
-            label_surface=labels,
-            label_inside=labels,
+            compartment=labels,
             kwargs...,
         )
     end
@@ -163,8 +162,7 @@ function read_swc(swc_file::SWCFile; swc_as_spheres=false, kwargs...)
         radius=radii,
         connected_to=connected_to,
         use_spherical_endpoint=true,
-        label_surface=labels,
-        label_inside=labels,
+        compartment=labels,
         kwargs...,
     )
 end
