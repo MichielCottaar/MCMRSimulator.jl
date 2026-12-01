@@ -120,11 +120,11 @@ gap_value(::Property{:bound_exchange}, ::Val{Nf}, ::Val{Nb}) where {Nf, Nb} =
     zero(SVector{Nb, Float64})
 
 const _global_label_axes = (:cell, :compartment)
+const _global_dwell_time_views = (:dwell_time_from_free, :dwell_time_from_bound)
 const _global_exchange_pool_families = (
     free_exchange=(:free, :free),
     bound_exchange=(:bound, :bound),
-    dwell_time_from_free=(:free, :bound),
-    dwell_time_from_bound=(:bound, :free),
+    dwell_time=(:bound, :free),
 )
 
 
@@ -212,19 +212,31 @@ function GlobalProperties(;
         "pool names must be unique across free and bound pools: $(collect(duplicated_pools))",
     ))
     values = Dict{Symbol, Any}()
-    for name in keys(ALL_PROPERTIES)
-        property = ALL_PROPERTIES[name]
-        volume_values = is_volume_property(property) ?
-            zeros(Float64, _property_shape(axes, name, :volume)) : nothing
-        surface_values = is_surface_property(property) ?
-            zeros(Float64, _property_shape(axes, name, :surface)) : nothing
-        values[name] = GlobalPropertyValues(volume_values, surface_values)
+
+    field_names = [filter(key -> !(key in _global_dwell_time_views),  keys(ALL_PROPERTIES))..., :dwell_time]
+    for name in field_names
+        if name in _global_dwell_time_views
+            continue
+        end
+        if name == :dwell_time
+            values[name] = GlobalPropertyValues(nothing, zeros(Float64, _property_shape(axes, name, :surface)))
+        else
+            property = ALL_PROPERTIES[name]
+            volume_values = is_volume_property(property) ?
+                zeros(Float64, _property_shape(axes, name, :volume)) : nothing
+            surface_values = is_surface_property(property) ?
+                zeros(Float64, _property_shape(axes, name, :surface)) : nothing
+            values[name] = GlobalPropertyValues(volume_values, surface_values)
+        end
     end
-    extracellular = Dict(name => 0. for name in keys(ALL_PROPERTIES))
+    extracellular = Dict(name => 0. for name in field_names)
     GlobalProperties(axes, values, extracellular)
 end
 
 function _pool_families(name::Symbol)
+    if name == :dwell_time
+        return false, true
+    end
     has_free = for_free_pool(ALL_PROPERTIES[name])
     has_bound = for_bound_pool(ALL_PROPERTIES[name])
     has_free, has_bound
@@ -282,12 +294,12 @@ end
 
 function Base.getproperty(properties::GlobalProperties, name::Symbol)
     name in fieldnames(GlobalProperties) && return getfield(properties, name)
-    haskey(ALL_PROPERTIES, name) || return getfield(properties, name)
+    haskey(getfield(properties, :values), name) || return getfield(properties, name)
     GlobalProperty(properties, name)
 end
 
 function Base.setproperty!(properties::GlobalProperties, name::Symbol, value)
-    haskey(ALL_PROPERTIES, name) || return setfield!(properties, name, value)
+    haskey(getfield(properties, :values), name) || return setfield!(properties, name, value)
     numeric_value = Float64(value)
     property_values = getfield(properties, :values)[name]
     isnothing(property_values.volume) || fill!(property_values.volume, numeric_value)
@@ -329,6 +341,9 @@ function _axis_indices(
 end
 
 function _property_contexts(name::Symbol, selectors::NamedTuple; write=false)
+    if name == :dwell_time
+        return (:surface, )
+    end
     property = ALL_PROPERTIES[name]
     has_volume = is_volume_property(property)
     has_surface = is_surface_property(property)
@@ -410,7 +425,7 @@ Base.getindex(properties::GlobalProperties; selectors...) =
 function Base.setindex!(properties::GlobalProperties, values::NamedTuple; selectors...)
     selection = (; selectors...)
     for (name, value) in pairs(values)
-        haskey(ALL_PROPERTIES, name) || throw(ArgumentError(
+        haskey(getfield(properties, :values), name) || throw(ArgumentError(
             "unknown global property: $name",
         ))
         _set_property_selection!(GlobalProperty(properties, name), value, selection)
@@ -428,7 +443,7 @@ function Base.setindex!(
 )
     selection = (; selectors...)
     for (name, value) in pairs(update.values)
-        haskey(ALL_PROPERTIES, name) || throw(ArgumentError(
+        haskey(getfield(properties, :values), name) || throw(ArgumentError(
             "unknown global property: $name",
         ))
         _add_property_selection!(GlobalProperty(properties, name), value, selection)
@@ -438,7 +453,8 @@ end
 
 function Base.getproperty(selection::GlobalPropertiesSelection, name::Symbol)
     name in fieldnames(GlobalPropertiesSelection) && return getfield(selection, name)
-    haskey(ALL_PROPERTIES, name) || return getfield(selection, name)
+    haskey(getfield(getfield(selection, :owner), :values), name) ||
+        return getfield(selection, name)
     GlobalProperty(
         getfield(selection, :owner),
         name,
@@ -447,7 +463,8 @@ function Base.getproperty(selection::GlobalPropertiesSelection, name::Symbol)
 end
 
 function Base.setproperty!(selection::GlobalPropertiesSelection, name::Symbol, value)
-    haskey(ALL_PROPERTIES, name) || return setfield!(selection, name, value)
+    haskey(getfield(getfield(selection, :owner), :values), name) ||
+        return setfield!(selection, name, value)
     _set_property_selection!(
         GlobalProperty(
             getfield(selection, :owner),
@@ -574,6 +591,9 @@ function _supports_global_selection(
     name::Symbol,
     selectors::NamedTuple,
 )
+    if name == :dwell_time
+        return (:surface, )
+    end
     property = ALL_PROPERTIES[name]
     contexts = if hasproperty(selectors, :inside)
         is_surface_property(property) ? (:surface,) : ()
@@ -617,10 +637,10 @@ function _show_global_properties(
     end
 
     property_names = isnothing(only_property) ?
-        collect(keys(ALL_PROPERTIES)) : [only_property]
+        collect(keys(properties.values)) : [only_property]
     any_printed = false
     for name in property_names
-        haskey(ALL_PROPERTIES, name) || continue
+        haskey(properties.values, name) || continue
         _supports_global_selection(properties, name, selectors) || continue
         property = GlobalProperty(properties, name, selectors)
         any_printed |= _show_property_values(
