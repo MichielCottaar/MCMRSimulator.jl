@@ -127,9 +127,10 @@ const _global_exchange_pool_families = (
     dwell_time_from_bound=(:bound, :free),
 )
 
+
 """
     GlobalProperties(; free=[:water], bound=[:membrane],
-        cell=Symbol[], compartment=[:soma, :axon, :dendrite], max_layer=2)
+        cell=Symbol[], compartment=[:soma, :axon, :basal_dendrite, :apical_dendrite, :neurite, :process], max_layer=2)
 
 Mutable, labeled multidimensional storage for global MRI and collision
 properties. `free` and `bound` name the available pools in each family.
@@ -191,7 +192,7 @@ function GlobalProperties(;
     free=[:water],
     bound=[:membrane],
     cell=Symbol[],
-    compartment=[:soma, :axon, :dendrite],
+    compartment=[:soma, :axon, :basal_dendrite, :apical_dendrite, :neurite, :process],
     max_layer=2,
 )
     max_layer isa Integer && !(max_layer isa Bool) && max_layer >= 1 ||

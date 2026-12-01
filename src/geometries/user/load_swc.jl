@@ -14,14 +14,14 @@ import StaticArrays: SVector
 import ..Obstructions: FiniteCylinders, Spheres
 
 const SWC_TYPE_LABELS = (
-    :undefined,            # 0
+    nothing,               # 0: undefined
     :soma,                 # 1
     :axon,                 # 2
     :basal_dendrite,       # 3
     :apical_dendrite,      # 4
     :custom,               # 5
-    :unspecified_neurite,  # 6
-    :glia_processes,        # 7
+    :neurite,              # 6
+    :process,              # 7
 )
 
 function _swc_type_label(type_id::Integer)
@@ -129,9 +129,10 @@ end
 Read an SWC file and return a `FiniteCylinders` object with the node positions,
 radii, and parent connections. Set `swc_as_spheres=true` to load overlapping
 spheres without connecting cylinders. SWC type IDs are converted to symbols
-and used as both surface and volume labels; IDs greater than 7 become
-`:custom_N`. Explicit `label_surface` or `label_inside` keyword arguments
-override the labels from the file.
+and used as both surface and volume labels. Type ID 0 (undefined) becomes
+`nothing`; IDs 5, 6, and 7 map to `:custom`, `:neurite`, and `:process`.
+IDs greater than 7 become `:custom_N`. Explicit `label_surface` or
+`label_inside` keyword arguments override the labels from the file.
 
 See [`Spheres`](@ref) for the available keyword arguments. 
 

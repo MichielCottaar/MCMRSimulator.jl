@@ -45,9 +45,15 @@
         @test overridden_labels.label_surface.value === :custom_surface
         @test overridden_labels.label_inside.value == finite_cylinders.label_inside.value
 
-        custom_types = mr.read_swc(IOBuffer("1 0 0 0 0 1 -1\n2 8 1 0 0 1 1\n"))
-        @test custom_types.label_surface.value == [:undefined, :custom_8]
-        @test custom_types.label_inside.value == [:undefined, :custom_8]
+        custom_types = mr.read_swc(
+            IOBuffer(join(("$(index) $(index - 1) $(index) 0 0 1 $(index == 1 ? -1 : 1)"
+                           for index in 1:9), "\n")),
+        )
+        @test custom_types.label_surface.value == [
+            nothing, :soma, :axon, :basal_dendrite, :apical_dendrite,
+            :custom, :neurite, :process, :custom_8,
+        ]
+        @test custom_types.label_inside.value == custom_types.label_surface.value
 
         ply_text = """
         ply
