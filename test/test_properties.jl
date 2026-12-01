@@ -24,6 +24,78 @@ relative_diffusivity(geometry, state, pool) =
 volume_density(geometry, state, pool) =
     mr.volume_density(pool, geometry, inside_for_property(geometry, state))
 
+@testset "Global properties" begin
+    props = mr.GlobalProperties(
+        pool=[:water],
+        cell=[:astrocyte, :neuron],
+        part=[:axon],
+    )
+    @test props.axes.pool == (:water, nothing)
+    @test props.axes.cell == (:astrocyte, :neuron, nothing)
+    @test props.axes.part == (:axon, nothing)
+    @test props.axes.compartment[end] === nothing
+    @test !hasproperty(props.axes, :inside)
+
+    props.R1[cell=:neuron, pool=:water] = 0.3
+    @test props.R1[
+        pool=:water, cell=:neuron, part=:axon,
+        compartment=:intra_axonal,
+    ] == 0.3
+    @test props.R1[
+        pool=:water, cell=:astrocyte, part=:axon,
+        compartment=:intra_axonal,
+    ] == 0.
+    props.R1[cell=:neuron, pool=:water, inside=true] = 0.6
+    @test props.R1[
+        pool=:water, cell=:neuron, part=:axon,
+        compartment=:intra_axonal, inside=true,
+    ] == 0.6
+    @test props.R1[
+        pool=:water, cell=:neuron, part=:axon,
+        compartment=:intra_axonal, inside=false,
+    ] == 0.3
+
+    props.R2 = 0.1
+    props[part=:axon] += (R1=0.1, R2=0.4)
+    @test props.R1[
+        pool=:water, cell=:neuron, part=:axon,
+        compartment=:myelin,
+    ] ≈ 0.4
+    @test props.R1[
+        pool=:water, cell=:neuron, part=:axon,
+        compartment=:myelin, inside=true,
+    ] ≈ 0.7
+    @test props.R2[
+        pool=:water, cell=nothing, part=:axon,
+        compartment=:myelin,
+    ] ≈ 0.5
+
+    props[part=nothing] = (diffusivity=2.,)
+    @test props.diffusivity[
+        pool=:water, cell=nothing, part=nothing,
+        compartment=:myelin,
+    ] == 2.
+    props.permeability[inside=true, pool=:water, cell=:neuron] = 0.8
+    @test props.permeability[
+        pool=:water, cell=:neuron, part=:axon, compartment=:myelin, inside=true,
+    ] == 0.8
+    @test_throws ArgumentError (props.diffusivity[inside=true] = 1.)
+    props.R2[:extracellular] += 0.2
+    @test props.R2[:extracellular] ≈ 0.3
+    props.R2 = 0.2
+    @test props.R2[:extracellular] ≈ 0.2
+    props.R2[:extracellular] = 0.7
+    @test props.R2[:extracellular] == 0.7
+
+    @test_throws MethodError mr.GlobalProperties(inside=[false, true])
+    @test_throws ArgumentError mr.GlobalProperties(cell=[1])
+    @test_throws ArgumentError mr.GlobalProperties(cell=[:neuron, :neuron])
+    @test_throws ArgumentError mr.GlobalProperties(part=[:axon, "axon"])
+    @test_throws ArgumentError mr.GlobalProperties(cell=[nothing])
+    @test_throws ArgumentError mr.GlobalProperties(cell=[nothing, nothing])
+    @test_throws ArgumentError (props.R1[unknown_axis=:x] = 1.)
+end
+
     @testset "Volume factors" begin
     origin = SVector(0., 0., 0.)
     outside = SVector(3., 0., 0.)

@@ -7,6 +7,8 @@ module Properties
 
 import StaticArrays: SVector
 
+export GlobalProperties
+
 """
     {property}(fixed_pool)
 
@@ -33,6 +35,8 @@ Replace `{property}` in these signatures with a property token such as `R1`,
 `diffusivity`, or `surface_density`.
 """
 struct Property{name} end
+
+const ALL_PROPERTIES = Dict{Symbol, Property}()
 
 """
     accumulate_volume(property) -> +/*/nothing
@@ -95,6 +99,7 @@ for (name, accumulator, volume_property, free_pool, surface_property, bound_pool
     @eval is_volume_property(::Property{$(QuoteNode(name))}) = $volume_property
     @eval for_bound_pool(::Property{$(QuoteNode(name))}) = $bound_pool
     @eval for_free_pool(::Property{$(QuoteNode(name))}) = $free_pool
+    ALL_PROPERTIES[name] = @eval $name
 end
 
 """
@@ -114,6 +119,280 @@ gap_value(::Property{:free_exchange}, ::Val{Nf}, ::Val{Nb}) where {Nf, Nb} =
 gap_value(::Property{:bound_exchange}, ::Val{Nf}, ::Val{Nb}) where {Nf, Nb} =
     zero(SVector{Nb, Float64})
 
+const _global_base_axes = (:pool, :cell, :part, :compartment)
+const _global_exchange_properties = (
+    :dwell_time_from_free, :dwell_time_from_bound, :free_exchange, :bound_exchange,
+)
 
+"""
+    GlobalProperties(; pool=[:water, :bound], target_pool=pool,
+        cell=Symbol[], part=[:soma, :axon, :dendrite],
+        compartment=[:intra_axonal, :myelin])
+
+Mutable, labeled multidimensional storage for global MRI and collision
+properties. Each axis is supplied as an ordered collection of labels; `nothing`
+is appended to every label axis and always sorts last. Surface properties have
+an `inside::Bool` axis, fixed to `false` and `true`; it is not configurable and
+does not appear on volume properties. Exchange properties additionally have a
+`target_pool` axis.
+
+Property values can be broadcast or assigned through named axes:
+
+```julia
+props.R1[cell=:neuron, pool=:water] = 0.3
+props.R2 = 0.1
+props[part=:axon] += (R1=0.1, R2=0.4)
+```
+
+`:extracellular` is a special scalar entry stored outside the labeled arrays:
+`props.R2[:extracellular] += 0.2`.
+"""
+mutable struct GlobalProperties
+    axes::NamedTuple
+    values::Dict{Symbol, Any}
+    extracellular::Dict{Symbol, Float64}
+end
+
+mutable struct GlobalPropertyValues
+    volume::Union{Nothing, Array{Float64}}
+    surface::Union{Nothing, Array{Float64}}
+end
+
+function _ordered_labels(values, axis::Symbol; include_nothing=true)
+    labels = Symbol[]
+    seen = Set{Symbol}()
+    values isa Union{Symbol, AbstractString, Nothing} && (values = (values,))
+    for value in values
+        if isnothing(value)
+            if include_nothing
+                throw(ArgumentError("nothing should not be included in the $axis axis value list; it will be automatically appended at the end"))
+            else
+                throw(ArgumentError("nothing is not a valid value on the $axis axis"))
+            end
+        end
+        value isa Symbol || value isa AbstractString || throw(ArgumentError(
+            "labels on the $axis axis must be Symbols, Strings, or nothing",
+        ))
+        label = value isa Symbol ? value : Symbol(value)
+        label in seen && throw(ArgumentError(
+            "duplicate label $(repr(label)) on the $axis axis",
+        ))
+        push!(seen, label)
+        push!(labels, label)
+    end
+    include_nothing ? (labels..., nothing) : Tuple(labels)
+end
+
+function GlobalProperties(;
+    pool=[:water, :bound],
+    target_pool=pool,
+    cell=Symbol[],
+    part=[:soma, :axon, :dendrite],
+    compartment=[:intra_axonal, :myelin],
+)
+    axes = (
+        pool=_ordered_labels(pool, :pool),
+        target_pool=_ordered_labels(target_pool, :target_pool),
+        cell=_ordered_labels(cell, :cell),
+        part=_ordered_labels(part, :part),
+        compartment=_ordered_labels(compartment, :compartment),
+    )
+    values = Dict{Symbol, Any}()
+    for name in keys(ALL_PROPERTIES)
+        property = ALL_PROPERTIES[name]
+        volume_values = is_volume_property(property) ?
+            zeros(Float64, _property_shape(axes, name, :volume)) : nothing
+        surface_values = is_surface_property(property) ?
+            zeros(Float64, _property_shape(axes, name, :surface)) : nothing
+        values[name] = GlobalPropertyValues(volume_values, surface_values)
+    end
+    extracellular = Dict(name => 0. for name in keys(ALL_PROPERTIES))
+    GlobalProperties(axes, values, extracellular)
+end
+
+function _property_axes(name::Symbol, context::Symbol)
+    axes = _global_base_axes
+    name in _global_exchange_properties && (axes = (:pool, :target_pool, :cell, :part, :compartment))
+    context === :surface ? (axes..., :inside) : axes
+end
+
+function _property_shape(axes::NamedTuple, name::Symbol, context::Symbol)
+    Tuple(
+        axis === :inside ? 2 : length(getproperty(axes, axis))
+        for axis in _property_axes(name, context)
+    )
+end
+
+struct GlobalProperty
+    owner::GlobalProperties
+    name::Symbol
+end
+
+struct GlobalPropertiesSelection
+    owner::GlobalProperties
+    selectors::NamedTuple
+end
+
+struct GlobalPropertiesUpdate
+    values::NamedTuple
+end
+
+function Base.getproperty(properties::GlobalProperties, name::Symbol)
+    name in fieldnames(GlobalProperties) && return getfield(properties, name)
+    haskey(ALL_PROPERTIES, name) || return getfield(properties, name)
+    GlobalProperty(properties, name)
+end
+
+function Base.setproperty!(properties::GlobalProperties, name::Symbol, value)
+    haskey(ALL_PROPERTIES, name) || return setfield!(properties, name, value)
+    numeric_value = Float64(value)
+    property_values = getfield(properties, :values)[name]
+    isnothing(property_values.volume) || fill!(property_values.volume, numeric_value)
+    isnothing(property_values.surface) || fill!(property_values.surface, numeric_value)
+    getfield(properties, :extracellular)[name] = numeric_value
+    nothing
+end
+
+function _axis_indices(
+    properties::GlobalProperties,
+    name::Symbol,
+    context::Symbol,
+    selectors::NamedTuple,
+)
+    valid_axes = _property_axes(name, context)
+    unknown = setdiff(collect(keys(selectors)), collect(valid_axes))
+    isempty(unknown) || throw(ArgumentError(
+        "unsupported $(context) axes for $name: $(join(string.(unknown), ", "))",
+    ))
+    map(valid_axes) do axis
+        if !hasproperty(selectors, axis)
+            Colon()
+        elseif axis === :inside
+            label = getproperty(selectors, axis)
+            label isa Bool || throw(ArgumentError("inside selector must be Bool"))
+            label ? 2 : 1
+        else
+            label = getproperty(selectors, axis)
+            labels = getproperty(getfield(properties, :axes), axis)
+            index = findfirst(isequal(label), labels)
+            isnothing(index) && throw(ArgumentError(
+                "label $(repr(label)) is not present on the $axis axis",
+            ))
+            index
+        end
+    end
+end
+
+function _property_contexts(name::Symbol, selectors::NamedTuple; write=false)
+    values = nothing
+    property = ALL_PROPERTIES[name]
+    has_volume = is_volume_property(property)
+    has_surface = is_surface_property(property)
+    if hasproperty(selectors, :inside)
+        has_surface || throw(ArgumentError("$name is not a surface property"))
+        return (:surface,)
+    elseif write
+        return Tuple(
+            context for (context, present) in
+                ((:volume, has_volume), (:surface, has_surface)) if present
+        )
+    elseif has_volume
+        return (:volume,)
+    elseif has_surface
+        return (:surface,)
+    end
+    ()
+end
+
+function _property_selection(property::GlobalProperty, selectors::NamedTuple)
+    contexts = _property_contexts(property.name, selectors)
+    isempty(contexts) && throw(ArgumentError("unknown property $(property.name)"))
+    context = only(contexts)
+    indices = _axis_indices(property.owner, property.name, context, selectors)
+    data = getproperty(getfield(property.owner, :values)[property.name], context)
+    getindex(data, indices...)
+end
+
+Base.getindex(property::GlobalProperty; selectors...) =
+    _property_selection(property, (; selectors...))
+
+function _set_property_selection!(property::GlobalProperty, value, selectors::NamedTuple)
+    contexts = _property_contexts(property.name, selectors; write=true)
+    for context in contexts
+        indices = _axis_indices(property.owner, property.name, context, selectors)
+        data = getproperty(getfield(property.owner, :values)[property.name], context)
+        view(data, indices...) .= Float64(value)
+    end
+    property
+end
+
+function _add_property_selection!(property::GlobalProperty, value, selectors::NamedTuple)
+    contexts = _property_contexts(property.name, selectors; write=true)
+    for context in contexts
+        indices = _axis_indices(property.owner, property.name, context, selectors)
+        data = getproperty(getfield(property.owner, :values)[property.name], context)
+        view(data, indices...) .+= Float64(value)
+    end
+    property
+end
+
+Base.setindex!(property::GlobalProperty, value; selectors...) =
+    _set_property_selection!(property, value, (; selectors...))
+
+function Base.getindex(property::GlobalProperty, key::Symbol)
+    key === :extracellular || throw(ArgumentError(
+        "positional property indexing only supports :extracellular",
+    ))
+    getfield(property.owner, :extracellular)[property.name]
+end
+
+function Base.setindex!(property::GlobalProperty, value, key::Symbol)
+    key === :extracellular || throw(ArgumentError(
+        "positional property indexing only supports :extracellular",
+    ))
+    getfield(property.owner, :extracellular)[property.name] = Float64(value)
+    value
+end
+
+Base.getindex(properties::GlobalProperties; selectors...) =
+    GlobalPropertiesSelection(properties, (; selectors...))
+
+function Base.setindex!(properties::GlobalProperties, values::NamedTuple; selectors...)
+    selection = (; selectors...)
+    for (name, value) in pairs(values)
+        haskey(ALL_PROPERTIES, name) || throw(ArgumentError(
+            "unknown global property: $name",
+        ))
+        _set_property_selection!(GlobalProperty(properties, name), value, selection)
+    end
+    values
+end
+
+Base.:+(::GlobalPropertiesSelection, values::NamedTuple) =
+    GlobalPropertiesUpdate(values)
+
+function Base.setindex!(
+    properties::GlobalProperties,
+    update::GlobalPropertiesUpdate;
+    selectors...,
+)
+    selection = (; selectors...)
+    for (name, value) in pairs(update.values)
+        haskey(ALL_PROPERTIES, name) || throw(ArgumentError(
+            "unknown global property: $name",
+        ))
+        _add_property_selection!(GlobalProperty(properties, name), value, selection)
+    end
+    update
+end
+
+function Base.getproperty(selection::GlobalPropertiesSelection, name::Symbol)
+    name in fieldnames(GlobalPropertiesSelection) && return getfield(selection, name)
+    haskey(ALL_PROPERTIES, name) || return getfield(selection, name)
+    _property_selection(
+        GlobalProperty(getfield(selection, :owner), name),
+        getfield(selection, :selectors),
+    )
+end
 
 end
