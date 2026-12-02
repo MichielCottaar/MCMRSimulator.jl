@@ -85,6 +85,23 @@ end
 
 inside_cache_type(geometry::FixedGeometry) = Vector{inside_indices_eltype(typeof(geometry.geometry))}
 
+"""Maximum volume density considering the `GlobalProperties`, not the geometry-specific updates."""
+function _maximum_volume_density(geometry::FixedGeometry, pool::FixedFreePool)
+    tables, pool_index = _global_parameter_table(geometry, pool)
+    isnothing(tables) && return pool.volume_density
+    maximum(
+        (parameters[pool_index].volume_density for parameters in tables.volume);
+        init=tables.extracellular[pool_index].volume_density,
+    )
+end
+
+function _all_volume_densities_one(geometry::FixedGeometry, pool::FixedFreePool)
+    tables, pool_index = _global_parameter_table(geometry, pool)
+    isnothing(tables) && return isone(pool.volume_density)
+    isone(tables.extracellular[pool_index].volume_density) &&
+        all(parameters -> isone(parameters[pool_index].volume_density), tables.volume)
+end
+
 function _require_sampling_pool(pool, configured_pools, family::Symbol)
     pool in configured_pools || throw(ArgumentError(
         "sampling pool $(pool.name) is not configured as a $family pool for this geometry",
@@ -105,9 +122,10 @@ function volume_sampling(
     ; no_deproject=false,
 )
     _require_sampling_pool(pool, fixed_geometry.molecular_pools.free, :free)
-    pool_density = pool.volume_density
+    pool_density = _maximum_volume_density(fixed_geometry, pool)
     density_properties = fixed_geometry.volume.volume_density
-    if isone(pool_density) && all(==(1.), all_property_values(density_properties))
+    if _all_volume_densities_one(fixed_geometry, pool) &&
+       all(==(1.), all_property_values(density_properties))
         return volume_sampling(
             fixed_geometry.geometry, bounding_box, sample_density;
             no_deproject,
@@ -150,7 +168,7 @@ function inside_sampling(geometry::FixedGeometry, pool::FixedFreePool, density::
     _require_sampling_pool(pool, geometry.molecular_pools.free, :free)
     density_properties = geometry.volume.volume_density
     density_at_inside = inside -> volume_density(pool, geometry, IsInside(inside))
-    pool_density = pool.volume_density
+    pool_density = _maximum_volume_density(geometry, pool)
     initial_density_scale = max(
         1., pool_density * maximum(all_property_values(density_properties); init=1.),
     )

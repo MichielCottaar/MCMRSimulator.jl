@@ -370,6 +370,10 @@ end
     )
     properties.R1[pool=:water, cell=:cell, compartment=:compartment] = 0.4
     properties.R1[pool=:water, extracellular=true] = 0.2
+    properties.volume_density[
+        pool=:water, cell=:cell, compartment=:compartment,
+    ] = 0.8
+    properties.volume_density[pool=:water, extracellular=true] = 0.3
     properties.R1[
         pool=:membrane, cell=:cell, compartment=:compartment,
         inside=false,
@@ -386,6 +390,8 @@ end
     internal = mr.Geometries.Internal
     free_pool = first(fixed.molecular_pools.free)
     bound_pool = first(fixed.molecular_pools.bound)
+    @test internal._maximum_volume_density(fixed, free_pool) == 0.8
+    @test !internal._all_volume_densities_one(fixed, free_pool)
     inside = internal.isinside_fixed(fixed, SVector(0., 0., 0.))
     outside = internal.isinside_fixed(fixed, SVector(2., 0., 0.))
     @test mr.R1(free_pool, fixed, inside) == 0.4
