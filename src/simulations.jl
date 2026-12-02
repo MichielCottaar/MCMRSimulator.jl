@@ -242,13 +242,6 @@ function Simulation(
     end
     geometry = fix(geometry, properties; debug)
 
-    maximum_pool_diffusivity = maximum(
-        (pool.diffusivity for pool in geometry.molecular_pools.free);
-        init=0.,
-    )
-    if iszero(maximum_pool_diffusivity) && !isempty(geometry.molecular_pools.free) && length(geometry) > 0
-        @warn "Restrictive geometry will have no effect, because the diffusivity is set at zero"
-    end
     timestep = timestep isa Number ? TimeStep(timestep, Inf) : TimeStep(; verbose=verbose, geometry=geometry, timestep...)
     return Simulation(
         sequences, 
@@ -261,13 +254,8 @@ end
 
 function Base.show(io::IO, sim::Simulation{N}) where {N}
     seq_text = sim.flatten ? "single sequence" : "$N sequences"
-    pool_diffusivities = map(pool -> pool.diffusivity, sim.geometry.molecular_pools.free)
-    diffusivity_text = isempty(pool_diffusivities) ? "none" :
-        length(pool_diffusivities) == 1 ? repr(first(pool_diffusivities), context=io) :
-        repr(pool_diffusivities, context=io)
     print(io, "Simulation($seq_text, ")
     show(io, sim.geometry)
-    print(io, ", D=$(diffusivity_text)um^2/ms")
     print(io, ", $(n_timesteps(sim)) time steps)")
 end
 

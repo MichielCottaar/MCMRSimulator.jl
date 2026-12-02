@@ -359,6 +359,7 @@ end
     )
     @test simulation.geometry.free_parameter_tables.volume_indices ==
           fixed.free_parameter_tables.volume_indices
+    @test !occursin("D=", sprint(show, simulation))
 end
 
 @testset "Global parameter tables provide property defaults" begin
