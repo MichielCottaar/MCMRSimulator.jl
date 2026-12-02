@@ -361,6 +361,62 @@ end
           fixed.free_parameter_tables.volume_indices
 end
 
+@testset "Global parameter tables provide property defaults" begin
+    properties = mr.GlobalProperties(
+        free=[:water],
+        bound=[:membrane],
+        cell=[:cell],
+        compartment=[:compartment],
+    )
+    properties.R1[pool=:water, cell=:cell, compartment=:compartment] = 0.4
+    properties.R1[pool=:water, extracellular=true] = 0.2
+    properties.R1[
+        pool=:membrane, cell=:cell, compartment=:compartment,
+        inside=false,
+    ] = 0.6
+    properties.R1[
+        pool=:membrane, cell=:cell, compartment=:compartment,
+        inside=true,
+    ] = 0.7
+
+    fixed = fix(
+        mr.Spheres(radius=1., cell=:cell, compartment=:compartment),
+        properties,
+    )
+    internal = mr.Geometries.Internal
+    free_pool = first(fixed.molecular_pools.free)
+    bound_pool = first(fixed.molecular_pools.bound)
+    inside = internal.isinside_fixed(fixed, SVector(0., 0., 0.))
+    outside = internal.isinside_fixed(fixed, SVector(2., 0., 0.))
+    @test mr.R1(free_pool, fixed, inside) == 0.4
+    @test mr.R1(free_pool, fixed, outside) == 0.2
+
+    geometry_contribution = fix(
+        mr.Spheres(
+            radius=1., cell=:cell, compartment=:compartment,
+            R1_inside=0.1,
+        ),
+        properties,
+    )
+    contribution_inside = internal.isinside_fixed(
+        geometry_contribution, SVector(0., 0., 0.),
+    )
+    @test mr.R1(
+        first(geometry_contribution.molecular_pools.free),
+        geometry_contribution,
+        contribution_inside,
+    ) == 0.5
+
+    outside_surface = internal.Intersection(
+        0.5, (1,), (), SVector(1., 0., 0.), false, false,
+    )
+    inside_surface = internal.Intersection(
+        0.5, (1,), (), SVector(1., 0., 0.), true, false,
+    )
+    @test mr.R1(bound_pool, fixed, outside, outside_surface) == 0.6
+    @test mr.R1(bound_pool, fixed, inside, inside_surface) == 0.7
+end
+
 @testset "Volume factors" begin
     origin = SVector(0., 0., 0.)
     outside = SVector(3., 0., 0.)

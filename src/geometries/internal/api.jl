@@ -413,6 +413,44 @@ function get_value(
     first(Properties.get_value(properties, collision.property_indices, pool))
 end
 
+_global_parameter_table(geometry::FixedGeometry, ::FixedFreePool{I}) where {I} =
+    (geometry.free_parameter_tables, I)
+_global_parameter_table(geometry::FixedGeometry, ::FixedBoundPool{I}) where {I} =
+    (geometry.bound_parameter_tables, I)
+
+function _global_default_value(
+    pool::FixedPool,
+    geometry::FixedGeometry,
+    inside::IsInside,
+    collision,
+)
+    tables, pool_index = _global_parameter_table(geometry, pool)
+    isnothing(tables) && return pool
+
+    if isnothing(collision)
+        property_indices = isnothing(inside.inside_of) ? () :
+            isnothing(inside.property_indices) ?
+                sorted_property_indices(geometry, inside.inside_of) :
+                inside.property_indices
+        if isempty(property_indices)
+            return tables.extracellular[pool_index]
+        end
+        index_tree = pool isa FixedFreePool ? geometry.volume.free_index : geometry.volume.bound_index
+        table_index = minimum(
+            first(Properties.get_value(index_tree, property_index, nothing))
+            for property_index in property_indices
+        )
+        return tables.volume[table_index][pool_index]
+    end
+
+    index_tree = pool isa FixedFreePool ? geometry.surface.free_indices : geometry.surface.bound_indices
+    table_indices = first(Properties.get_value(
+        index_tree, collision.property_indices, nothing,
+    ))
+    table_index = table_indices[collision.inside ? 2 : 1]
+    tables.surface[table_index][pool_index]
+end
+
 function (prop::Property{name})(
     pool::FixedPool,
     geometry::FixedGeometry,
@@ -442,7 +480,10 @@ function (prop::Property{name})(
         return gap_value(prop, pool)
     end
 
-    base = prop(pool)
+    base = getproperty(
+        _global_default_value(pool, geometry, inside, collision),
+        name,
+    )
     accumulator = accumulate_volume(prop)
     volume_name = name === :diffusivity ? :relative_diffusivity : name
     after_volume = isnothing(accumulator) ? base : accumulator(
