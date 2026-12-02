@@ -137,6 +137,7 @@ end
 _empty_label_property() = _label_property_node(_LabelValue[])
 
 _cell_property(group) = _label_leaf(group.cell.value)
+_layer_property(group, layer=nothing) = _label_leaf(layer)
 
 function _compartment_property(group, category::Symbol, indices=nothing)
     field_value = group.compartment
@@ -400,7 +401,11 @@ function _surface_properties(
             dwell_time_from_free, dwell_time_from_bound,
             bound_values[4], bound_exchange, _compartment_property(group, category, indices),
         )),
-        (geometry_id=geometry_id_properties(selected_ids),),
+        (
+            geometry_id=geometry_id_properties(selected_ids),
+            cell=_cell_property(group),
+            layer=_layer_property(group),
+        ),
     )
 end
 
@@ -482,6 +487,7 @@ function fix_properties(
             _volume_properties(group, :inside, molecular_pools),
             (compartment=_compartment_property(group, :inside),),
             (cell=_cell_property(group),),
+            (layer=_layer_property(group),),
             _global_volume_indices(group, global_parameter_tables),
         ),
         surface = merge(_surface_properties(
@@ -555,6 +561,7 @@ function fix_properties(
             _volume_properties(group, :inside, molecular_pools),
             (compartment=_compartment_property(group, :inside),),
             (cell=_cell_property(group),),
+            (layer=_layer_property(group),),
             _global_volume_indices(group, global_parameter_tables),
         ),
         surface,

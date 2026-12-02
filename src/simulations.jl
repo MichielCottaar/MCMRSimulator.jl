@@ -5,7 +5,7 @@ module Simulations
 import StaticArrays: SVector, SizedVector
 import ..Geometries: ObstructionGroup, fix
 import ..Geometries: BoundingBox, BoundingBoxNotSupported
-import ..Geometries.Internal: FixedGeometry, IsInside, susceptibility_off_resonance, isinside_fixed, all_geometry_ids, inside_cache_type, sorted_property_indices, surface_label, volume_labels
+import ..Geometries.Internal: FixedGeometry, IsInside, susceptibility_off_resonance, isinside_fixed, all_geometry_ids, inside_cache_type, sorted_property_indices, surface_label, volume_labels, inside_labels, bound_label
 import ..Reflections: previous_hit
 import ..Spins: Spin, Snapshot, SpinOrientation, UserGeometry, isinside, static_vector_type, stuck, spin_type
 import ..Methods: get_time
@@ -156,6 +156,21 @@ end
 
 volume_labels(snapshot::Snapshot, simulation::Simulation) =
     [volume_labels(spin, simulation) for spin in snapshot]
+
+inside_labels(spin::Spin, simulation::Simulation) =
+    inside_labels(simulation.geometry, _inside_state(simulation, spin))
+
+inside_labels(snapshot::Snapshot, simulation::Simulation) =
+    [inside_labels(spin, simulation) for spin in snapshot]
+
+function bound_label(spin::Spin, simulation::Simulation)
+    stuck(spin) || return nothing
+    collision = previous_hit(spin.reflection)
+    isnothing(collision) ? nothing : bound_label(simulation.geometry, collision)
+end
+
+bound_label(snapshot::Snapshot, simulation::Simulation) =
+    [bound_label(spin, simulation) for spin in snapshot]
 
 isinside(simulation::Simulation, geometry::UserGeometry, snapshot::Snapshot) = [
     isinside(simulation, geometry, spin) for spin in snapshot

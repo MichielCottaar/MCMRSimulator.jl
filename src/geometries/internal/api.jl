@@ -29,7 +29,7 @@ export FixedGeometry, Intersection, flip, IsInside, collision_normal,
     is_liminal,
     tortuosity_tensor,
     volume, surface,
-    surface_label, volume_labels,
+    surface_label, volume_labels, inside_labels, bound_label,
     permeability_probability, max_directional_permeability_probability,
     maximum_relative_diffusivity,
     susceptibility_off_resonance, off_resonance_gradient
@@ -237,6 +237,20 @@ surface_label(fixed_geometry::FixedGeometry, collision::Intersection) =
         fixed_geometry.surface.compartment, collision.property_indices, nothing,
     ))
 
+function bound_label(fixed_geometry::FixedGeometry, surface_index::Tuple)
+    cell = first(Properties.get_value(fixed_geometry.surface.cell, surface_index, nothing))
+    compartment = first(Properties.get_value(
+        fixed_geometry.surface.compartment, surface_index, nothing,
+    ))
+    layer = hasproperty(fixed_geometry.surface, :layer) ?
+        first(Properties.get_value(fixed_geometry.surface.layer, surface_index, nothing)) :
+        nothing
+    (; cell, compartment, layer)
+end
+
+bound_label(fixed_geometry::FixedGeometry, collision::Intersection) =
+    bound_label(fixed_geometry, collision.property_indices)
+
 """
     flip(intersection)
 
@@ -329,6 +343,23 @@ function volume_labels(fixed_geometry::FixedGeometry, inside::IsInside)
     end
     labels
 end
+
+function inside_labels(fixed_geometry::FixedGeometry, inside_indices)
+    property_indices = sorted_property_indices(fixed_geometry, inside_indices)
+    map(property_indices) do index
+        cell = first(Properties.get_value(fixed_geometry.volume.cell, index, nothing))
+        compartment = first(Properties.get_value(
+            fixed_geometry.volume.compartment, index, nothing,
+        ))
+        layer = hasproperty(fixed_geometry.volume, :layer) ?
+            first(Properties.get_value(fixed_geometry.volume.layer, index, nothing)) :
+            nothing
+        (; cell, compartment, layer)
+    end
+end
+
+inside_labels(fixed_geometry::FixedGeometry, inside::IsInside) =
+    inside_labels(fixed_geometry, inside.inside_of)
 
 function property_cache_type(geometry::FixedGeometry)
     index_type = inside_indices_eltype(typeof(geometry.geometry))
