@@ -206,9 +206,7 @@ function Simulation(
         properties.diffusivity = something(diffusivity, 3.)
         properties.permeability = something(permeability, 0.)
         properties.surface_density = something(surface_density, 0.)
-        dwell_time_value = something(dwell_time, 0.)
-        properties.dwell_time_from_free = dwell_time_value
-        properties.dwell_time_from_bound = dwell_time_value
+        properties.dwell_time = something(dwell_time, 0.)
         properties.surface_relaxivity = something(surface_relaxivity, 0.)
         properties.R1 = something(R1, 0.)
         properties.R2 = something(R2, 0.)

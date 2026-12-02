@@ -105,19 +105,19 @@ volume_density(geometry, state, pool) =
         pool=:membrane, target_pool=:membrane, cell=:neuron,
         compartment=:axon, layer=2, inside=true,
     ] == 0.5
-    props.dwell_time_from_free[
-        pool=:water, target_pool=:membrane, cell=:neuron,
+    props.dwell_time[
+        pool=:membrane, target_pool=:water, cell=:neuron,
         compartment=:axon, layer=2, inside=false,
     ] = 0.6
-    props.dwell_time_from_bound[
+    props.dwell_time[
         pool=:membrane, target_pool=:water, cell=:neuron,
         compartment=:axon, layer=2, inside=true,
     ] = 0.7
-    @test props.dwell_time_from_free[
-        pool=:water, target_pool=:membrane, cell=:neuron,
+    @test props.dwell_time[
+        pool=:membrane, target_pool=:water, cell=:neuron,
         compartment=:axon, layer=2, inside=false,
     ] == 0.6
-    @test props.dwell_time_from_bound[
+    @test props.dwell_time[
         pool=:membrane, target_pool=:water, cell=:neuron,
         compartment=:axon, layer=2, inside=true,
     ] == 0.7
@@ -128,7 +128,7 @@ volume_density(geometry, state, pool) =
         props.bound_exchange[pool=:water, target_pool=:membrane] = 1.
     )
     @test_throws ArgumentError (
-        props.dwell_time_from_free[pool=:membrane, target_pool=:water] = 1.
+        props.dwell_time[pool=:water, target_pool=:membrane] = 1.
     )
     @test_throws ArgumentError (
         props.R1[target_pool=:water] = 1.
