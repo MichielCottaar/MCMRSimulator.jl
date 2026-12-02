@@ -147,15 +147,22 @@ Property values can be broadcast or assigned through named axes:
 props.R1[cell=:neuron, pool=:water] = 0.3
 props.R2 = 0.1
 props[compartment=:axon] += (R1=0.1, R2=0.4)
+props.R1[pool=:water] = (intracellular=0.3, extracellular=0.5)
+props.R1[extracellular=true, pool=:water] = 0.5
+props.R1[extracellular=false]
 ```
 
-`:extracellular` is a special scalar entry stored outside the labeled arrays:
-`props.R2[:extracellular] += 0.2`.
+An assignment without `cell`, `compartment`, or `layer` selectors affects both
+spaces. Adding any of those selectors limits the assignment to intracellular
+values. Extracellular values have the same pool and target-pool axes as their
+intracellular counterparts. A read without spatial selectors returns a named
+tuple with `intracellular` and `extracellular` entries;
+`extracellular=true` and `extracellular=false` select either side explicitly.
 """
 mutable struct GlobalProperties
     axes::NamedTuple
     values::Dict{Symbol, Any}
-    extracellular::Dict{Symbol, Float64}
+    extracellular::Dict{Symbol, Array{Float64}}
 end
 
 mutable struct GlobalPropertyValues
@@ -229,7 +236,10 @@ function GlobalProperties(;
             values[name] = GlobalPropertyValues(volume_values, surface_values)
         end
     end
-    extracellular = Dict(name => 0. for name in field_names)
+    extracellular = Dict(
+        name => zeros(Float64, _extracellular_shape(axes, name))
+        for name in field_names
+    )
     GlobalProperties(axes, values, extracellular)
 end
 
@@ -252,11 +262,62 @@ struct GlobalParameterTables{Np, V, S}
     volume_indices::Dict{GlobalParameterLabel, Int}
     surface::Vector{SVector{Np, S}}
     surface_indices::Dict{GlobalParameterLabel, Tuple{Int, Int}}
-    extracellular::Dict{Symbol, Float64}
+    extracellular::SVector{Np, V}
 end
 
 function _global_parameter_value(properties, name::Symbol; selectors...)
     getindex(getproperty(properties, name); selectors...)
+end
+
+function _global_extracellular_value(
+    properties::GlobalProperties,
+    name::Symbol;
+    selectors...,
+)
+    axes = getfield(properties, :axes)
+    valid_axes = _property_axes(name, :volume)
+    indices = map(filter(axis -> axis in valid_axes, (:pool, :target_pool))) do axis
+        label = getproperty((; selectors...), axis)
+        labels = _property_axis_values(axes, name, axis)
+        index = findfirst(isequal(label), labels)
+        isnothing(index) && throw(ArgumentError(
+            "label $(repr(label)) is not present on the $axis axis",
+        ))
+        index
+    end
+    getindex(getfield(properties, :extracellular)[name], indices...)
+end
+
+function _global_extracellular_parameters(
+    properties::GlobalProperties,
+    pool::Symbol,
+    family::Symbol,
+)
+    base = (
+        R1=_global_extracellular_value(properties, :R1; pool),
+        R2=_global_extracellular_value(properties, :R2; pool),
+        off_resonance=_global_extracellular_value(
+            properties, :off_resonance; pool,
+        ),
+    )
+    family === :bound && return base
+    merge(base, (
+        diffusivity=_global_extracellular_value(
+            properties, :diffusivity; pool,
+        ),
+        volume_density=_global_extracellular_value(
+            properties, :volume_density; pool,
+        ),
+        free_exchange=SVector{length(properties.axes.free), Float64}(
+            ntuple(
+                i -> _global_extracellular_value(
+                    properties, :free_exchange;
+                    pool, target_pool=properties.axes.free[i],
+                ),
+                length(properties.axes.free),
+            ),
+        ),
+    ))
 end
 
 function _global_pool_parameters(
@@ -472,12 +533,18 @@ function _build_global_parameter_tables(
         surface_indices[(cell, compartment, layer)] = indices
     end
 
+    extracellular = SVector{length(pools)}(
+        Tuple([
+            _global_extracellular_parameters(properties, pool, family)
+            for pool in pools
+        ]),
+    )
     GlobalParameterTables(
         volume_table,
         volume_indices,
         surface_table,
         surface_indices,
-        copy(getfield(properties, :extracellular)),
+        extracellular,
     )
 end
 
@@ -541,6 +608,14 @@ function _property_shape(axes::NamedTuple, name::Symbol, context::Symbol)
     )
 end
 
+function _extracellular_shape(axes::NamedTuple, name::Symbol)
+    Tuple(
+        length(_property_axis_values(axes, name, axis))
+        for axis in (:pool, :target_pool) if
+            axis === :pool || haskey(_global_exchange_pool_families, name)
+    )
+end
+
 struct GlobalProperty
     owner::GlobalProperties
     name::Symbol
@@ -570,7 +645,7 @@ function Base.setproperty!(properties::GlobalProperties, name::Symbol, value)
     property_values = getfield(properties, :values)[name]
     isnothing(property_values.volume) || fill!(property_values.volume, numeric_value)
     isnothing(property_values.surface) || fill!(property_values.surface, numeric_value)
-    getfield(properties, :extracellular)[name] = numeric_value
+    fill!(getfield(properties, :extracellular)[name], numeric_value)
     nothing
 end
 
@@ -634,56 +709,248 @@ _merge_selectors(existing::NamedTuple, added::NamedTuple) =
 
 function _property_selection(property::GlobalProperty, selectors::NamedTuple)
     selectors = _merge_selectors(property.selectors, selectors)
-    contexts = _property_contexts(property.name, selectors)
-    isempty(contexts) && throw(ArgumentError("unknown property $(property.name)"))
+    has_location_selector = any(
+        key -> key in (:cell, :compartment, :layer, :inside),
+        keys(selectors),
+    )
+    if hasproperty(selectors, :extracellular)
+        extracellular = selectors.extracellular
+        extracellular isa Bool || throw(ArgumentError(
+            "extracellular selector must be Bool",
+        ))
+        extracellular && has_location_selector && throw(ArgumentError(
+            "extracellular=true cannot be combined with intracellular label or inside selectors",
+        ))
+        return extracellular ?
+            _extracellular_selection(property.owner, property.name, selectors) :
+            _intracellular_selection(property.owner, property.name, selectors)
+    elseif !has_location_selector
+        return (
+            intracellular=_intracellular_selection(
+                property.owner, property.name, selectors,
+            ),
+            extracellular=_extracellular_selection(
+                property.owner, property.name, selectors,
+            ),
+        )
+    end
+    _intracellular_selection(property.owner, property.name, selectors)
+end
+
+function _intracellular_selection(
+    properties::GlobalProperties,
+    name::Symbol,
+    selectors::NamedTuple,
+)
+    hasproperty(selectors, :extracellular) &&
+        (selectors = Base.structdiff(selectors, (; extracellular=nothing)))
+    contexts = _property_contexts(name, selectors)
+    isempty(contexts) && throw(ArgumentError("unknown property $name"))
     context = only(contexts)
-    indices = _axis_indices(property.owner, property.name, context, selectors)
-    data = getproperty(getfield(property.owner, :values)[property.name], context)
+    indices = _axis_indices(properties, name, context, selectors)
+    data = getproperty(getfield(properties, :values)[name], context)
     getindex(data, indices...)
+end
+
+function _extracellular_indices(
+    properties::GlobalProperties,
+    name::Symbol,
+    selectors::NamedTuple,
+)
+    valid_axes = _property_axes(name, :volume)
+    allowed = (:pool, :target_pool, :extracellular)
+    unknown = setdiff(collect(keys(selectors)), allowed)
+    isempty(unknown) || throw(ArgumentError(
+        "unsupported extracellular axes for $name: $(join(string.(unknown), ", "))",
+    ))
+    external_axes = Tuple(
+        axis for axis in (:pool, :target_pool) if axis in valid_axes
+    )
+    map(external_axes) do axis
+        if !hasproperty(selectors, axis)
+            Colon()
+        else
+            label = getproperty(selectors, axis)
+            labels = _property_axis_values(getfield(properties, :axes), name, axis)
+            index = findfirst(isequal(label), labels)
+            isnothing(index) && throw(ArgumentError(
+                "label $(repr(label)) is not present on the $axis axis",
+            ))
+            index
+        end
+    end
+end
+
+function _extracellular_selection(
+    properties::GlobalProperties,
+    name::Symbol,
+    selectors::NamedTuple,
+)
+    indices = _extracellular_indices(properties, name, selectors)
+    getindex(getfield(properties, :extracellular)[name], indices...)
 end
 
 Base.getindex(property::GlobalProperty; selectors...) =
     _property_selection(property, (; selectors...))
 
+function _assign_selected!(view, value)
+    if value isa Number
+        view .= Float64(value)
+    else
+        view .= value
+    end
+    nothing
+end
+
 function _set_property_selection!(property::GlobalProperty, value, selectors::NamedTuple)
     selectors = _merge_selectors(property.selectors, selectors)
-    contexts = _property_contexts(property.name, selectors; write=true)
-    for context in contexts
-        indices = _axis_indices(property.owner, property.name, context, selectors)
-        data = getproperty(getfield(property.owner, :values)[property.name], context)
-        view(data, indices...) .= Float64(value)
+    has_location_selector = any(
+        key -> key in (:cell, :compartment, :layer, :inside),
+        keys(selectors),
+    )
+    selected_location = get(selectors, :extracellular, nothing)
+    !isnothing(selected_location) && !(selected_location isa Bool) &&
+        throw(ArgumentError("extracellular selector must be Bool"))
+
+    if has_location_selector && selected_location === true
+        throw(ArgumentError(
+            "extracellular=true cannot be combined with intracellular label or inside selectors",
+        ))
+    end
+
+    write_intracellular = selected_location !== true
+    write_extracellular = if !isnothing(selected_location)
+        selected_location
+    else
+        !has_location_selector
+    end
+
+    intracellular_value = value
+    extracellular_value = value
+    if value isa NamedTuple
+        (has_location_selector || !isnothing(selected_location)) &&
+            throw(ArgumentError(
+                "paired assignments require an unqualified intracellular/extracellular selection",
+            ))
+        keys(value) == (:intracellular, :extracellular) ||
+            throw(ArgumentError(
+                "paired assignments must have intracellular and extracellular fields",
+            ))
+        intracellular_value = value.intracellular
+        extracellular_value = value.extracellular
+        write_intracellular = selected_location === true ? false : true
+        write_extracellular = selected_location === false ? false : true
+    end
+
+    if write_intracellular
+        intracellular_selectors = hasproperty(selectors, :extracellular) ?
+            Base.structdiff(selectors, (; extracellular=nothing)) : selectors
+        contexts = _property_contexts(
+            property.name, intracellular_selectors; write=true,
+        )
+        for context in contexts
+            indices = _axis_indices(
+                property.owner, property.name, context, intracellular_selectors,
+            )
+            data = getproperty(
+                getfield(property.owner, :values)[property.name], context,
+            )
+            _assign_selected!(view(data, indices...), intracellular_value)
+        end
+    end
+    if write_extracellular
+        indices = _extracellular_indices(property.owner, property.name, selectors)
+        data = getfield(property.owner, :extracellular)[property.name]
+        _assign_selected!(view(data, indices...), extracellular_value)
     end
     property
+end
+
+function _add_selected!(view, value)
+    if value isa Number
+        view .+= Float64(value)
+    else
+        view .+= value
+    end
+    nothing
 end
 
 function _add_property_selection!(property::GlobalProperty, value, selectors::NamedTuple)
     selectors = _merge_selectors(property.selectors, selectors)
-    contexts = _property_contexts(property.name, selectors; write=true)
-    for context in contexts
-        indices = _axis_indices(property.owner, property.name, context, selectors)
-        data = getproperty(getfield(property.owner, :values)[property.name], context)
-        view(data, indices...) .+= Float64(value)
+    has_location_selector = any(
+        key -> key in (:cell, :compartment, :layer, :inside),
+        keys(selectors),
+    )
+    selected_location = get(selectors, :extracellular, nothing)
+    !isnothing(selected_location) && !(selected_location isa Bool) &&
+        throw(ArgumentError("extracellular selector must be Bool"))
+    has_location_selector && selected_location === true &&
+        throw(ArgumentError(
+            "extracellular=true cannot be combined with intracellular label or inside selectors",
+        ))
+
+    intracellular_value = value
+    extracellular_value = value
+    if value isa NamedTuple
+        (has_location_selector || !isnothing(selected_location)) &&
+            throw(ArgumentError(
+                "paired increments require an unqualified intracellular/extracellular selection",
+            ))
+        keys(value) == (:intracellular, :extracellular) ||
+            throw(ArgumentError(
+                "paired increments must have intracellular and extracellular fields",
+            ))
+        intracellular_value = value.intracellular
+        extracellular_value = value.extracellular
+    end
+
+    write_intracellular = selected_location !== true
+    write_extracellular = !isnothing(selected_location) ?
+        selected_location : !has_location_selector
+    intracellular_selectors = hasproperty(selectors, :extracellular) ?
+        Base.structdiff(selectors, (; extracellular=nothing)) : selectors
+
+    if write_intracellular
+        for context in _property_contexts(
+            property.name, intracellular_selectors; write=true,
+        )
+            indices = _axis_indices(
+                property.owner, property.name, context, intracellular_selectors,
+            )
+            data = getproperty(
+                getfield(property.owner, :values)[property.name], context,
+            )
+            _add_selected!(view(data, indices...), intracellular_value)
+        end
+    end
+    if write_extracellular
+        indices = _extracellular_indices(
+            property.owner, property.name, selectors,
+        )
+        data = getfield(property.owner, :extracellular)[property.name]
+        _add_selected!(view(data, indices...), extracellular_value)
     end
     property
 end
 
+Base.:+(
+    values::NamedTuple{(:intracellular, :extracellular)},
+    increment::Number,
+) = (
+    intracellular=values.intracellular .+ increment,
+    extracellular=values.extracellular .+ increment,
+)
+
+Base.:+(
+    values::NamedTuple{(:intracellular, :extracellular)},
+    increments::NamedTuple{(:intracellular, :extracellular)},
+) = (
+    intracellular=values.intracellular .+ increments.intracellular,
+    extracellular=values.extracellular .+ increments.extracellular,
+)
+
 Base.setindex!(property::GlobalProperty, value; selectors...) =
     _set_property_selection!(property, value, (; selectors...))
-
-function Base.getindex(property::GlobalProperty, key::Symbol)
-    key === :extracellular || throw(ArgumentError(
-        "positional property indexing only supports :extracellular",
-    ))
-    getfield(property.owner, :extracellular)[property.name]
-end
-
-function Base.setindex!(property::GlobalProperty, value, key::Symbol)
-    key === :extracellular || throw(ArgumentError(
-        "positional property indexing only supports :extracellular",
-    ))
-    getfield(property.owner, :extracellular)[property.name] = Float64(value)
-    value
-end
 
 Base.getindex(properties::GlobalProperties; selectors...) =
     GlobalPropertiesSelection(properties, (; selectors...))
@@ -796,7 +1063,19 @@ function _show_property_values(
     include_defaults::Bool,
     max_rows::Int=20,
 )
-    contexts = if hasproperty(property.selectors, :inside)
+    selectors = property.selectors
+    extracellular_selector = hasproperty(selectors, :extracellular) ?
+        selectors.extracellular : nothing
+    has_location_selector = any(
+        key -> key in (:cell, :compartment, :layer, :inside),
+        keys(selectors),
+    )
+    hasproperty(selectors, :extracellular) &&
+        (selectors = Base.structdiff(selectors, (; extracellular=nothing)))
+    display_property = GlobalProperty(property.owner, property.name, selectors)
+    contexts = if extracellular_selector === true
+        ()
+    elseif hasproperty(selectors, :inside)
         (:surface,)
     else
         values = getfield(property.owner, :values)[property.name]
@@ -812,7 +1091,7 @@ function _show_property_values(
         data = getproperty(values, context)
         isnothing(data) && continue
         selected, axis_names, axis_values =
-            _display_property_array(property, context)
+            _display_property_array(display_property, context)
         !include_defaults && _is_default_value(selected) && continue
         selected, axis_names, axis_values =
             _collapse_constant_axes(selected, axis_names, axis_values)
@@ -842,10 +1121,41 @@ function _show_property_values(
         end
     end
 
-    if !hasproperty(property.selectors, :inside) && !isempty(contexts)
-        extracellular = getfield(property.owner, :extracellular)[property.name]
-        if include_defaults || !iszero(extracellular)
-            println(io, "  ", property.name, ".extracellular = ", extracellular)
+    show_extracellular = extracellular_selector === true ||
+        (isnothing(extracellular_selector) && !has_location_selector)
+    if show_extracellular
+        extracellular = _extracellular_selection(
+            property.owner, property.name, selectors,
+        )
+        if include_defaults || !_is_default_value(extracellular)
+            extracellular_axes = Symbol[
+                axis for axis in (:pool, :target_pool)
+                if axis in _property_axes(property.name, :volume) &&
+                    !hasproperty(selectors, axis)
+            ]
+            extracellular_values = [
+                _property_axis_values(
+                    getfield(property.owner, :axes), property.name, axis,
+                ) for axis in extracellular_axes
+            ]
+            print(io, "  ", property.name, ".extracellular")
+            if extracellular isa Number
+                println(io, " = ", extracellular)
+            else
+                println(io, "[", join(string.(extracellular_axes), ", "), "] =")
+                for index in CartesianIndices(extracellular)
+                    labels = Tuple(
+                        extracellular_values[dimension][index[dimension]]
+                        for dimension in eachindex(extracellular_axes)
+                    )
+                    print(io, "    ")
+                    for (dimension, name) in enumerate(extracellular_axes)
+                        dimension > 1 && print(io, ", ")
+                        _show_axis_label(io, name, labels[dimension])
+                    end
+                    println(io, " => ", extracellular[index])
+                end
+            end
             any_printed = true
         end
     end
@@ -857,26 +1167,62 @@ function _supports_global_selection(
     name::Symbol,
     selectors::NamedTuple,
 )
-    if name == :dwell_time
-        return (:surface, )
+    explicit_extracellular = hasproperty(selectors, :extracellular)
+    extracellular = explicit_extracellular ? selectors.extracellular : false
+    explicit_extracellular && !(extracellular isa Bool) && return false
+    has_spatial_selector = any(
+        key -> key in (:cell, :compartment, :layer, :inside),
+        keys(selectors),
+    )
+    if explicit_extracellular && extracellular && has_spatial_selector
+        return false
     end
-    property = ALL_PROPERTIES[name]
-    contexts = if hasproperty(selectors, :inside)
-        is_surface_property(property) ? (:surface,) : ()
-    else
-        Tuple(
-            context for (context, present) in
-                ((:volume, is_volume_property(property)),
-                 (:surface, is_surface_property(property))) if present
+    if explicit_extracellular && extracellular
+        selectors = Base.structdiff(selectors, (; extracellular=nothing))
+        valid_axes = Tuple(
+            axis for axis in (:pool, :target_pool)
+            if axis in _property_axes(name, :volume)
         )
+        return all(key -> key in valid_axes, keys(selectors)) &&
+            all(
+                pair -> begin
+                    axis, label = pair
+                    label in _property_axis_values(
+                        getfield(properties, :axes), name, axis,
+                    )
+                end,
+                pairs(selectors),
+            )
+    end
+    explicit_extracellular &&
+        (selectors = Base.structdiff(selectors, (; extracellular=nothing)))
+    if name == :dwell_time
+        contexts = (:surface,)
+    else
+        property = ALL_PROPERTIES[name]
+        contexts = if hasproperty(selectors, :inside)
+            is_surface_property(property) ? (:surface,) : ()
+        else
+            Tuple(
+                context for (context, present) in
+                    ((:volume, is_volume_property(property)),
+                     (:surface, is_surface_property(property))) if present
+            )
+        end
     end
     for context in contexts
         axes = _property_axes(name, context)
         all(key -> key in axes, keys(selectors)) || continue
-        all(pairs(selectors)) do (axis, label)
-            axis === :inside ? label isa Bool :
-                label in _property_axis_values(getfield(properties, :axes), name, axis)
-        end && return true
+        all(
+            pair -> begin
+                axis, label = pair
+                axis === :inside ? label isa Bool :
+                    label in _property_axis_values(
+                        getfield(properties, :axes), name, axis,
+                    )
+            end,
+            pairs(selectors),
+        ) && return true
     end
     false
 end

@@ -82,12 +82,24 @@ volume_density(geometry, state, pool) =
         pool=:water, cell=:neuron, compartment=:axon, layer=2, inside=true,
     ] == 0.8
     @test_throws ArgumentError (props.diffusivity[inside=true] = 1.)
-    props.R2[:extracellular] += 0.2
-    @test props.R2[:extracellular] ≈ 0.3
+    props.R2[pool=:water] += 0.2
+    @test props.R2[pool=:water].extracellular ≈ 0.3
+    @test props.R2[
+        pool=:water, cell=:neuron, compartment=:axon, layer=2,
+    ] ≈ 0.7
+    props.R2[pool=:water] = (
+        intracellular=0.4,
+        extracellular=0.3,
+    )
+    @test props.R2[pool=:water, extracellular=true] ≈ 0.3
+    @test all(
+        ==(0.4),
+        props.R2[pool=:water, extracellular=false],
+    )
     props.R2 = 0.2
-    @test props.R2[:extracellular] ≈ 0.2
-    props.R2[:extracellular] = 0.7
-    @test props.R2[:extracellular] == 0.7
+    @test all(==(0.2), props.R2[extracellular=true])
+    props.R2[pool=:membrane, extracellular=true] = 0.7
+    @test props.R2[pool=:membrane, extracellular=true] == 0.7
 
     props.free_exchange[
         pool=:water, target_pool=:water, cell=:neuron, compartment=:axon,
@@ -97,6 +109,31 @@ volume_density(geometry, state, pool) =
         pool=:water, target_pool=:water, cell=:neuron, compartment=:axon,
         layer=2,
     ] == 0.4
+    exchange_properties = mr.GlobalProperties(
+        free=[:water, :csf],
+        bound=[:membrane],
+        cell=[:neuron],
+        compartment=[:axon],
+        max_layer=1,
+    )
+    exchange_properties.free_exchange[
+        pool=:water, target_pool=:csf,
+    ] = (
+        intracellular=0.6,
+        extracellular=0.8,
+    )
+    @test exchange_properties.free_exchange[
+        pool=:water, target_pool=:csf, extracellular=true,
+    ] == 0.8
+    @test all(
+        ==(0.6),
+        exchange_properties.free_exchange[
+            pool=:water, target_pool=:csf, extracellular=false,
+        ],
+    )
+    @test exchange_properties.free_exchange[
+        pool=:water, target_pool=:csf,
+    ].extracellular == 0.8
     props.bound_exchange[
         pool=:membrane, target_pool=:membrane, cell=:neuron,
         compartment=:axon, layer=2, inside=true,
@@ -136,6 +173,14 @@ volume_density(geometry, state, pool) =
     @test_throws ArgumentError (
         props.permeability[pool=:membrane] = 1.
     )
+    @test_throws ArgumentError (
+        props.R1[
+            pool=:water, cell=:neuron, extracellular=true,
+        ] = 1.
+    )
+    props.R1[pool=:water, extracellular=true] = 0.55
+    props.R1[pool=:water, cell=:neuron] = 0.9
+    @test props.R1[pool=:water, extracellular=true] == 0.55
 
     full_display = sprint(show, MIME"text/plain"(), props)
     property_display = sprint(show, MIME"text/plain"(), props.R1)
@@ -189,6 +234,10 @@ end
         pool=:membrane, target_pool=:csf, cell=:neuron,
         compartment=:axon, layer=1, inside=false,
     ] = 3.0
+    properties.R1[pool=:water, extracellular=true] = 0.55
+    properties.free_exchange[
+        pool=:water, target_pool=:csf, extracellular=true,
+    ] = 0.12
 
     tables = mr.Properties.build_global_parameter_tables(
         properties,
@@ -211,8 +260,9 @@ end
     bound_outside_parameters = tables.bound.surface[bound_surface_indices[1]]
     @test bound_outside_parameters[1].dwell_time_from_bound == [2.0, 3.0]
     @test bound_outside_parameters[1].dwell_time_from_bound isa SVector{2, Float64}
-    @test tables.free.extracellular == properties.extracellular
-    @test tables.bound.extracellular == properties.extracellular
+    @test tables.free.extracellular[1].R1 == 0.55
+    @test tables.free.extracellular[1].free_exchange[2] == 0.12
+    @test tables.bound.extracellular[1].R1 == 0.
 
     filtered = mr.Properties.build_global_parameter_tables(
         properties,
