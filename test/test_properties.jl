@@ -316,6 +316,7 @@ end
     surface_key = (:neuron, :axon, nothing)
     @test fixed.free_parameter_tables isa mr.Properties.GlobalParameterTables
     @test fixed.bound_parameter_tables isa mr.Properties.GlobalParameterTables
+    @test fixed.free_parameter_tables.volume_labels == [volume_key]
     @test first(mr.Geometries.Internal.Properties.get_value(
         fixed.volume.free_index, (), nothing,
     )) == fixed.free_parameter_tables.volume_indices[volume_key]
@@ -348,6 +349,7 @@ end
     ], properties)
     @test composite.volume.free_index isa GeometryTupleProperties
     @test composite.surface.free_indices isa GeometryTupleProperties
+    @test composite.free_parameter_tables.volume_labels == [volume_key]
     @test composite.free_parameter_tables === fixed.free_parameter_tables ||
           composite.free_parameter_tables.volume_indices ==
           fixed.free_parameter_tables.volume_indices

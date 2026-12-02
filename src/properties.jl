@@ -260,6 +260,7 @@ Volume table indices are sorted, so that if a spin is inside multiple volumes, i
 struct GlobalParameterTables{Np, V, S}
     volume::Vector{SVector{Np, V}}
     volume_indices::Dict{GlobalParameterLabel, Int}
+    volume_labels::Vector{GlobalParameterLabel}
     surface::Vector{SVector{Np, S}}
     surface_indices::Dict{GlobalParameterLabel, Tuple{Int, Int}}
     extracellular::SVector{Np, V}
@@ -542,6 +543,7 @@ function _build_global_parameter_tables(
     GlobalParameterTables(
         volume_table,
         volume_indices,
+        GlobalParameterLabel[volume_keys...],
         surface_table,
         surface_indices,
         extracellular,

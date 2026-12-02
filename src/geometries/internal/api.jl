@@ -346,7 +346,7 @@ end
 
 function inside_labels(fixed_geometry::FixedGeometry, inside_indices)
     property_indices = sorted_property_indices(fixed_geometry, inside_indices)
-    map(property_indices) do index
+    labels = map(property_indices) do index
         cell = first(Properties.get_value(fixed_geometry.volume.cell, index, nothing))
         compartment = first(Properties.get_value(
             fixed_geometry.volume.compartment, index, nothing,
@@ -356,6 +356,15 @@ function inside_labels(fixed_geometry::FixedGeometry, inside_indices)
             nothing
         (; cell, compartment, layer)
     end
+    tables = fixed_geometry.free_parameter_tables
+    isnothing(tables) && (tables = fixed_geometry.bound_parameter_tables)
+    isnothing(tables) && return labels
+
+    priority = Dict(label => i for (i, label) in enumerate(tables.volume_labels))
+    sort!(labels; by=label -> priority[
+        (label.cell, label.compartment, label.layer)
+    ], alg=Base.Sort.MergeSort)
+    labels
 end
 
 inside_labels(fixed_geometry::FixedGeometry, inside::IsInside) =
