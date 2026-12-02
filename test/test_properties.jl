@@ -167,6 +167,84 @@ volume_density(geometry, state, pool) =
     @test_throws ArgumentError (props.R1[unknown_axis=:x] = 1.)
 end
 
+@testset "Global parameter lookup table construction" begin
+    properties = mr.GlobalProperties(
+        free=[:water, :csf],
+        bound=[:membrane],
+        cell=[:neuron],
+        compartment=[:axon, :soma],
+        max_layer=2,
+    )
+    properties.R1[
+        pool=:water, cell=:neuron, compartment=:axon, layer=1,
+    ] = 0.3
+    properties.R1[
+        pool=:water, cell=:neuron, compartment=:axon, layer=1, inside=true,
+    ] = 0.6
+    properties.dwell_time[
+        pool=:membrane, target_pool=:water, cell=:neuron,
+        compartment=:axon, layer=1, inside=false,
+    ] = 2.0
+    properties.dwell_time[
+        pool=:membrane, target_pool=:csf, cell=:neuron,
+        compartment=:axon, layer=1, inside=false,
+    ] = 3.0
+
+    tables = mr.Properties.build_global_parameter_tables(
+        properties,
+        [(:neuron, :axon, 1), (:neuron, :soma, 1)],
+        [(:neuron, :axon, 1), (:neuron, :soma, 1)],
+    )
+    axon_volume_index = tables.volume_indices[(:neuron, :axon, 1)]
+    soma_volume_index = tables.volume_indices[(:neuron, :soma, 1)]
+    @test axon_volume_index != soma_volume_index
+    @test tables.volume[axon_volume_index][1].R1 == 0.3
+    @test tables.volume[soma_volume_index][1].R1 == 0.
+
+    axon_surface_indices = tables.surface_indices[(:neuron, :axon, 1)]
+    @test axon_surface_indices[1] != axon_surface_indices[2]
+    outside_parameters = tables.surface[axon_surface_indices[1]]
+    @test outside_parameters[1].dwell_time_from_free == [2.0]
+    @test outside_parameters[1].dwell_time_from_free isa SVector{1, Float64}
+    @test outside_parameters[2].dwell_time_from_free == [3.0]
+    @test tables.extracellular == properties.extracellular
+
+    filtered = mr.Properties.build_global_parameter_tables(
+        properties,
+        [(:neuron, :axon, 1)],
+        [(:neuron, :axon, 1)],
+    )
+    @test !haskey(filtered.volume_indices, (nothing, :axon, 1))
+    @test !haskey(filtered.volume_indices, (:neuron, :axon, nothing))
+    @test_throws ArgumentError mr.Properties.build_global_parameter_tables(
+        properties, [(:unconfigured, :axon, 1)], [],
+    )
+
+    ordered_properties = mr.GlobalProperties(
+        free=[:water],
+        bound=Symbol[],
+        cell=[:neuron],
+        compartment=[:axon, :soma, :dendrite],
+        max_layer=1,
+    )
+    ordered_properties.R1[
+        pool=:water, cell=:neuron, compartment=:soma, layer=1,
+    ] = 1.0
+    ordered = mr.Properties.build_global_parameter_tables(
+        ordered_properties,
+        [
+            (:neuron, :axon, 1),
+            (:neuron, :soma, 1),
+            (:neuron, :dendrite, 1),
+        ],
+        [],
+    )
+    @test ordered.volume_indices[(:neuron, :axon, 1)] == 1
+    @test ordered.volume_indices[(:neuron, :soma, 1)] == 2
+    @test ordered.volume_indices[(:neuron, :dendrite, 1)] == 3
+    @test ordered.volume[1] == ordered.volume[3]
+end
+
     @testset "Volume factors" begin
     origin = SVector(0., 0., 0.)
     outside = SVector(3., 0., 0.)

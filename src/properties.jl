@@ -7,7 +7,7 @@ module Properties
 
 import StaticArrays: SVector
 
-export GlobalProperties
+export GlobalProperties, GlobalParameterTables, build_global_parameter_tables
 
 """
     {property}(fixed_pool)
@@ -231,6 +231,224 @@ function GlobalProperties(;
     end
     extracellular = Dict(name => 0. for name in field_names)
     GlobalProperties(axes, values, extracellular)
+end
+
+"""
+    GlobalParameterTables
+
+Pool-ordered, deduplicated parameter vectors built from the label combinations
+used by a geometry. `surface_indices[key]` stores the outside/inside table
+indices for `(cell, compartment, layer)`; `volume_indices[key]` stores the
+volume table index.
+"""
+struct GlobalParameterTables
+    volume::Vector{Vector{NamedTuple}}
+    volume_indices::Dict{NTuple{3, Any}, Int}
+    surface::Vector{Vector{NamedTuple}}
+    surface_indices::Dict{NTuple{3, Any}, SVector{2, Int}}
+    extracellular::Dict{Symbol, Float64}
+end
+
+function _global_parameter_value(properties, name::Symbol; selectors...)
+    getindex(getproperty(properties, name); selectors...)
+end
+
+function _global_pool_parameters(
+    properties::GlobalProperties,
+    pool::Symbol,
+    family::Symbol,
+    cell,
+    compartment,
+    layer,
+    context::Symbol;
+    inside=nothing,
+)
+    selectors = (; pool, cell, compartment, layer)
+    if context === :surface
+        selectors = merge(selectors, (; inside))
+    end
+    base = (
+        R1=_global_parameter_value(properties, :R1; selectors...),
+        R2=_global_parameter_value(properties, :R2; selectors...),
+        off_resonance=_global_parameter_value(
+            properties, :off_resonance; selectors...,
+        ),
+    )
+    if context === :volume
+        family === :free || return base
+        return merge(base, (
+            diffusivity=_global_parameter_value(
+                properties, :diffusivity; selectors...,
+            ),
+            volume_density=_global_parameter_value(
+                properties, :volume_density; selectors...,
+            ),
+            free_exchange=SVector{length(properties.axes.free), Float64}(
+                ntuple(
+                    i -> _global_parameter_value(
+                        properties, :free_exchange;
+                        merge(selectors, (; target_pool=properties.axes.free[i]))...,
+                    ),
+                    length(properties.axes.free),
+                ),
+            ),
+        ))
+    elseif family === :free
+        return merge(base, (
+            permeability=_global_parameter_value(
+                properties, :permeability; selectors...,
+            ),
+            surface_relaxivity=_global_parameter_value(
+                properties, :surface_relaxivity; selectors...,
+            ),
+            dwell_time_from_free=SVector{length(properties.axes.bound), Float64}(
+                ntuple(
+                    i -> _global_parameter_value(
+                        properties, :dwell_time;
+                        merge(
+                            selectors,
+                            (; pool=properties.axes.bound[i], target_pool=pool),
+                        )...,
+                    ),
+                    length(properties.axes.bound),
+                ),
+            ),
+        ))
+    end
+    merge(base, (
+        surface_density=_global_parameter_value(
+            properties, :surface_density; selectors...,
+        ),
+        bound_exchange=SVector{length(properties.axes.bound), Float64}(
+            ntuple(
+                i -> _global_parameter_value(
+                    properties, :bound_exchange;
+                    merge(selectors, (; target_pool=properties.axes.bound[i]))...,
+                ),
+                length(properties.axes.bound),
+            ),
+        ),
+        dwell_time_from_bound=SVector{length(properties.axes.free), Float64}(
+            ntuple(
+                i -> _global_parameter_value(
+                    properties, :dwell_time;
+                    merge(
+                        selectors,
+                        (; pool=pool, target_pool=properties.axes.free[i]),
+                    )...,
+                ),
+                length(properties.axes.free),
+            ),
+        ),
+    ))
+end
+
+function _label_key_order(axes, key::NTuple{3, Any})
+    cell, compartment, layer = key
+    (
+        findfirst(isequal(cell), axes.cell),
+        findfirst(isequal(compartment), axes.compartment),
+        findfirst(isequal(layer), axes.layer),
+    )
+end
+
+function _checked_label_keys(properties::GlobalProperties, labels, axis_names)
+    axes = getfield(properties, :axes)
+    keys = Set{NTuple{3, Any}}()
+    for label in labels
+        key = label isa NamedTuple ?
+            (label.cell, label.compartment, label.layer) : Tuple(label)
+        length(key) == 3 || throw(ArgumentError(
+            "each label combination must contain (cell, compartment, layer)",
+        ))
+        normalized = (key[1], key[2], key[3])
+        for (axis, value) in zip(axis_names, normalized)
+            value in getproperty(axes, axis) || throw(ArgumentError(
+                "label $(repr(value)) is not present on the $axis axis",
+            ))
+        end
+        push!(keys, normalized)
+    end
+    sort!(collect(keys); by=key -> _label_key_order(axes, key))
+end
+
+function _intern_parameter_vector!(table, values::Vector{NamedTuple})
+    index = findfirst(existing -> isequal(existing, values), table)
+    isnothing(index) || return index
+    push!(table, values)
+    length(table)
+end
+
+function _intern_ordered_parameter_vector!(table, values::Vector{NamedTuple})
+    if isempty(table) || !isequal(last(table), values)
+        push!(table, values)
+    end
+    length(table)
+end
+
+"""
+    build_global_parameter_tables(properties, volume_labels, surface_labels)
+
+Build lookup tables for the `(cell, compartment, layer)` combinations present
+in a geometry. Labels must already exist in `properties`; unused axis labels
+(including `nothing`) are omitted. The surface table is shared between
+`inside=false` and `inside=true`, and extracellular values are copied intact.
+"""
+function build_global_parameter_tables(
+    properties::GlobalProperties,
+    volume_labels,
+    surface_labels,
+)
+    axis_names = (:cell, :compartment, :layer)
+    volume_keys = _checked_label_keys(properties, volume_labels, axis_names)
+    surface_keys = _checked_label_keys(properties, surface_labels, axis_names)
+
+    volume_table = Vector{Vector{NamedTuple}}()
+    volume_indices = Dict{NTuple{3, Any}, Int}()
+    for (cell, compartment, layer) in volume_keys
+        parameters = NamedTuple[
+            _global_pool_parameters(
+                properties, pool, :free, cell, compartment, layer, :volume,
+            ) for pool in properties.axes.free
+        ]
+        append!(parameters, (
+            _global_pool_parameters(
+                properties, pool, :bound, cell, compartment, layer, :volume,
+            ) for pool in properties.axes.bound
+        ))
+        volume_indices[(cell, compartment, layer)] =
+            _intern_ordered_parameter_vector!(volume_table, parameters)
+    end
+
+    surface_table = Vector{Vector{NamedTuple}}()
+    surface_indices = Dict{NTuple{3, Any}, SVector{2, Int}}()
+    for (cell, compartment, layer) in surface_keys
+        indices = ntuple(2) do side
+            inside = side == 2
+            parameters = NamedTuple[
+                _global_pool_parameters(
+                    properties, pool, :free, cell, compartment, layer,
+                    :surface; inside,
+                ) for pool in properties.axes.free
+            ]
+            append!(parameters, (
+                _global_pool_parameters(
+                    properties, pool, :bound, cell, compartment, layer,
+                    :surface; inside,
+                ) for pool in properties.axes.bound
+            ))
+            _intern_parameter_vector!(surface_table, parameters)
+        end
+        surface_indices[(cell, compartment, layer)] = SVector{2, Int}(indices)
+    end
+
+    GlobalParameterTables(
+        volume_table,
+        volume_indices,
+        surface_table,
+        surface_indices,
+        copy(getfield(properties, :extracellular)),
+    )
 end
 
 function _pool_families(name::Symbol)
