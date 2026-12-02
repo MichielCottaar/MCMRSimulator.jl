@@ -6,7 +6,7 @@ include("fix_properties.jl")
 include("fix_susceptibility.jl")
 
 import ..User: LiminalGeometry
-import ..User.Obstructions: ObstructionGroup, IndexedObstruction, Walls, Cylinders, Spheres, FiniteCylinders, Annuli, BendyCylinder, Mesh
+import ..User.Obstructions: ObstructionGroup, IndexedObstruction, Walls, Cylinders, Spheres, FiniteCylinders, Annuli, BendyCylinder, Mesh, isglobal
 import ..User.Obstructions.ObstructionGroups: geometry_id
 import ..User.Obstructions.ObstructionGroups: materialize
 import ..Internal.PhysicalGeometries: PhysicalGeometry, simplify
@@ -14,11 +14,13 @@ import ..Internal: SizeScaleOverride
 import ..Internal.PhysicalGeometries.Transparents: IgnoreOverlapping
 import ..Internal.PhysicalGeometries.Groups: GeometryTuple, GeometryVector
 import ..Internal.PhysicalGeometries: FixedLiminalGeometry
-import ..Internal.Properties: GeometryTupleProperties, GeometryVectorProperties
+import ..Internal.Properties: GeometryLeafProperties, GeometryTupleProperties, GeometryVectorProperties
 import ..Internal: FixedGeometry
 import ..Internal.Susceptibility: LiminalSusceptibility
 import ..Internal: contains_repeat
 import ....MolecularPoolsConfig: MolecularPools, FixedMolecularPools, fix_pools
+import ....MolecularPoolsConfig: FreePool, BoundPool
+import ....Properties: GlobalProperties, GlobalParameterTables, build_global_parameter_tables
 import .FixBaseGeometry: fix_base_geometry, annuli_size_scale
 import .FixTransformations: fix_transformations
 import .FixProperties: fix_properties, _zero_volume, _zero_surface, pool_vector_properties, _pool_family
@@ -26,6 +28,8 @@ import ..Internal.Properties: geometry_id_properties
 import .FixSusceptibility: fix_susceptibility
 
 _fixed_pools(pools::FixedMolecularPools; kwargs...) = pools
+_parameter_table(global_parameter_tables, family) =
+    isnothing(global_parameter_tables) ? nothing : getproperty(global_parameter_tables, family)
 
 function _fixed_pools(
     pools::MolecularPools;
@@ -59,10 +63,14 @@ function fix(
     surface_relaxivity=0.,
     surface_density=nothing,
     debug=false,
+    global_parameter_tables=nothing,
 )
     debug isa Bool || throw(ArgumentError("debug must be a Bool"))
     debug && throw(ArgumentError(
         "cannot enable debug for an already fixed geometry; pass the original geometry to fix instead",
+    ))
+    isnothing(global_parameter_tables) || throw(ArgumentError(
+        "cannot add global parameter tables to an already fixed geometry; pass the original geometry",
     ))
     (permeability == 0. && dwell_time == 0. && surface_relaxivity == 0. &&
      (isnothing(surface_density) || surface_density == 0.)) ||
@@ -89,6 +97,7 @@ function fix(
     collection::LiminalGeometry,
     molecular_pools::Union{MolecularPools, FixedMolecularPools}=MolecularPools();
     debug=false,
+    global_parameter_tables=nothing,
     kwargs...,
 )
     fixed_pools = _fixed_pools(molecular_pools; kwargs...)
@@ -98,7 +107,8 @@ function fix(
             "cannot enable debug for an already fixed geometry in LiminalGeometry; pass the original geometry to fix instead",
         ))
     fixed = [
-        geometry isa FixedGeometry ? geometry : fix(geometry, fixed_pools; debug, kwargs...)
+        geometry isa FixedGeometry ? geometry :
+            fix(geometry, fixed_pools; debug, global_parameter_tables, kwargs...)
         for (_, geometry) in collection.geometries
     ]
     for geometry in fixed
@@ -120,12 +130,14 @@ function fix(
     volume = _merge_vector_properties(fixed, :volume, :inside)
     surface = _merge_vector_properties(fixed, :surface, :surface)
     susceptibility = LiminalSusceptibility(Tuple(geometry.susceptibility for geometry in fixed))
-    FixedGeometry{typeof(physical_geometry), typeof(volume), typeof(surface), typeof(susceptibility), typeof(fixed_pools)}(
+    FixedGeometry(
         physical_geometry,
         volume,
         surface,
         susceptibility,
         fixed_pools,
+        _parameter_table(global_parameter_tables, :free),
+        _parameter_table(global_parameter_tables, :bound),
     )
 end
 
@@ -151,6 +163,7 @@ function fix(
     surface_relaxivity=0.,
     surface_density=nothing,
     debug=false,
+    global_parameter_tables=nothing,
 )
     molecular_pools = _fixed_pools(
         molecular_pools;
@@ -166,6 +179,7 @@ function fix(
         return fix(
             ObstructionGroup[], molecular_pools; diffusivity, R1, R2,
             off_resonance, permeability, dwell_time, surface_relaxivity, surface_density, debug,
+            global_parameter_tables,
         )
     end
     base_geometry = fix_base_geometry(group)
@@ -189,14 +203,17 @@ function fix(
         dwell_time,
         surface_relaxivity,
         surface_density,
+        global_parameter_tables,
     )
     susceptibility = fix_susceptibility(group)
-    FixedGeometry{typeof(physical_geometry), typeof(properties.volume), typeof(properties.surface), typeof(susceptibility), typeof(molecular_pools)}(
+    FixedGeometry(
         physical_geometry,
         properties.volume,
         properties.surface,
         susceptibility,
         molecular_pools,
+        _parameter_table(global_parameter_tables, :free),
+        _parameter_table(global_parameter_tables, :bound),
     )
 end
 
@@ -223,6 +240,7 @@ function fix(
     surface_relaxivity=0.,
     surface_density=nothing,
     debug=false,
+    global_parameter_tables=nothing,
 )
     molecular_pools = _fixed_pools(
         molecular_pools;
@@ -234,12 +252,26 @@ function fix(
         volume = _zero_volume(molecular_pools)
         surface = _zero_surface(molecular_pools; permeability, dwell_time, surface_relaxivity, surface_density)
         surface = merge(surface, (geometry_id=geometry_id_properties(Tuple{UInt, Int}[]),))
-        return FixedGeometry{typeof(GeometryTuple{3}(())), typeof(volume), typeof(surface), Tuple{}, typeof(molecular_pools)}(
+        if !isnothing(global_parameter_tables)
+            empty_int_tree = GeometryVectorProperties{Int,GeometryLeafProperties{Int}}(
+                GeometryLeafProperties{Int}[],
+            )
+            empty_pair_tree = GeometryVectorProperties{
+                Tuple{Int,Int},GeometryLeafProperties{Tuple{Int,Int}},
+            }(GeometryLeafProperties{Tuple{Int,Int}}[])
+            volume = merge(volume, (free_index=empty_int_tree, bound_index=empty_int_tree))
+            surface = merge(surface, (
+                free_indices=empty_pair_tree, bound_indices=empty_pair_tree,
+            ))
+        end
+        return FixedGeometry(
             GeometryTuple{3}(()),
             volume,
             surface,
             (),
             molecular_pools,
+            _parameter_table(global_parameter_tables, :free),
+            _parameter_table(global_parameter_tables, :bound),
         )
     end
 
@@ -252,6 +284,7 @@ function fix(
             surface_relaxivity,
             surface_density,
             debug,
+            global_parameter_tables,
         )
         for geometry in geometries
     ]
@@ -265,12 +298,14 @@ function fix(
     volume = _merge_properties(fixed, :volume)
     surface = _merge_properties(fixed, :surface)
     susceptibility = fix_susceptibility(geometries)
-    FixedGeometry{typeof(physical_geometry), typeof(volume), typeof(surface), typeof(susceptibility), typeof(molecular_pools)}(
+    FixedGeometry(
         physical_geometry,
         volume,
         surface,
         susceptibility,
         molecular_pools,
+        _parameter_table(global_parameter_tables, :free),
+        _parameter_table(global_parameter_tables, :bound),
     )
 end
 
@@ -279,5 +314,87 @@ fix(
     molecular_pools::Union{MolecularPools, FixedMolecularPools}=MolecularPools();
     kwargs...,
 ) = fix(collect(geometry), molecular_pools; kwargs...)
+
+function _append_global_labels!(volume_labels, surface_labels, geometry)
+    if geometry isa LiminalGeometry
+        for (_, child) in geometry.geometries
+            _append_global_labels!(volume_labels, surface_labels, child)
+        end
+    elseif geometry isa AbstractVector || geometry isa Tuple
+        for child in geometry
+            _append_global_labels!(volume_labels, surface_labels, child)
+        end
+    elseif hasproperty(geometry, :compartment) && hasproperty(geometry, :cell)
+        cell = getproperty(geometry, :cell).value
+        compartment_field = getproperty(geometry, :compartment)
+        compartments = compartment_field.value
+        compartments = isglobal(compartment_field) ? (compartments,) : compartments
+        if geometry isa Annuli
+            append!(volume_labels, ((cell, compartment, 1) for compartment in compartments))
+            append!(volume_labels, ((cell, compartment, 2) for compartment in compartments))
+            append!(surface_labels, ((cell, compartment, 1) for compartment in compartments))
+            append!(surface_labels, ((cell, compartment, 2) for compartment in compartments))
+        else
+            labels = ((cell, compartment, nothing) for compartment in compartments)
+            append!(volume_labels, labels)
+            append!(surface_labels, ((cell, compartment, nothing) for compartment in compartments))
+        end
+    end
+    nothing
+end
+
+function fix(geometry, properties::GlobalProperties; debug=false, kwargs...)
+    if geometry isa FixedGeometry
+        isnothing(geometry.free_parameter_tables) && throw(ArgumentError(
+            "cannot attach GlobalProperties tables to an already fixed geometry; pass the original geometry",
+        ))
+        return geometry
+    end
+    global_value(name, pool; inside=nothing) = begin
+        selectors = (; pool, cell=nothing, compartment=nothing, layer=nothing)
+        isnothing(inside) || (selectors = merge(selectors, (; inside)))
+        getindex(getproperty(properties, name); selectors..., extracellular=false)
+    end
+    free_pools = [
+        FreePool(
+            name;
+            diffusivity=global_value(:diffusivity, name),
+            volume_density=global_value(:volume_density, name),
+            R1=global_value(:R1, name),
+            R2=global_value(:R2, name),
+            off_resonance=global_value(:off_resonance, name),
+            permeability=global_value(:permeability, name; inside=false),
+            surface_relaxivity=global_value(:surface_relaxivity, name; inside=false),
+        )
+        for name in properties.axes.free
+    ]
+    bound_pools = [
+        BoundPool(
+            name;
+            R1=global_value(:R1, name),
+            R2=global_value(:R2, name),
+            off_resonance=global_value(:off_resonance, name),
+            surface_density=global_value(:surface_density, name; inside=false),
+        )
+        for name in properties.axes.bound
+    ]
+    pools = MolecularPools(; free=free_pools, bound=bound_pools)
+    volume_labels = Tuple{Union{Nothing,Symbol},Union{Nothing,Symbol},Union{Nothing,Int}}[]
+    surface_labels = Tuple{Union{Nothing,Symbol},Union{Nothing,Symbol},Union{Nothing,Int}}[]
+    _append_global_labels!(volume_labels, surface_labels, geometry)
+    tables = build_global_parameter_tables(properties, volume_labels, surface_labels)
+    fixed = fix(
+        geometry, pools; debug, global_parameter_tables=tables, kwargs...,
+    )
+    FixedGeometry(
+        fixed.geometry,
+        fixed.volume,
+        fixed.surface,
+        fixed.susceptibility,
+        fixed.molecular_pools,
+        tables.free,
+        tables.bound,
+    )
+end
 
 end

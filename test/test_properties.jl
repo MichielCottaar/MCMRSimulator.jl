@@ -300,7 +300,66 @@ end
     @test ordered.free.volume[1] == ordered.free.volume[3]
 end
 
-    @testset "Volume factors" begin
+@testset "Global parameter tables are fixed with geometry" begin
+    properties = mr.GlobalProperties(
+        free=[:water],
+        bound=[:membrane],
+        cell=[:neuron],
+        compartment=[:axon],
+        max_layer=2,
+    )
+    properties.diffusivity = 3.
+    geometry = mr.Spheres(radius=1., cell=:neuron, compartment=:axon)
+    fixed = fix(geometry, properties)
+
+    volume_key = (:neuron, :axon, nothing)
+    surface_key = (:neuron, :axon, nothing)
+    @test fixed.free_parameter_tables isa mr.Properties.GlobalParameterTables
+    @test fixed.bound_parameter_tables isa mr.Properties.GlobalParameterTables
+    @test first(mr.Geometries.Internal.Properties.get_value(
+        fixed.volume.free_index, (), nothing,
+    )) == fixed.free_parameter_tables.volume_indices[volume_key]
+    @test first(mr.Geometries.Internal.Properties.get_value(
+        fixed.volume.bound_index, (), nothing,
+    )) == fixed.bound_parameter_tables.volume_indices[volume_key]
+    @test first(mr.Geometries.Internal.Properties.get_value(
+        fixed.surface.free_indices, (), nothing,
+    )) == fixed.free_parameter_tables.surface_indices[surface_key]
+    @test first(mr.Geometries.Internal.Properties.get_value(
+        fixed.surface.bound_indices, (), nothing,
+    )) == fixed.bound_parameter_tables.surface_indices[surface_key]
+
+    annulus = fix(mr.Annuli(inner=0.5, outer=1.), properties)
+    @test haskey(annulus.free_parameter_tables.volume_indices, (nothing, nothing, 1))
+    @test haskey(annulus.free_parameter_tables.volume_indices, (nothing, nothing, 2))
+    @test haskey(annulus.free_parameter_tables.surface_indices, (nothing, nothing, 1))
+    @test haskey(annulus.free_parameter_tables.surface_indices, (nothing, nothing, 2))
+    annulus_volume_indices = annulus.volume.free_index.properties
+    @test first(mr.Geometries.Internal.Properties.get_value(
+        annulus_volume_indices[1], (), nothing,
+    )) == annulus.free_parameter_tables.volume_indices[(nothing, nothing, 1)]
+    @test first(mr.Geometries.Internal.Properties.get_value(
+        annulus_volume_indices[2], (), nothing,
+    )) == annulus.free_parameter_tables.volume_indices[(nothing, nothing, 2)]
+
+    composite = fix([
+        mr.Spheres(radius=1., cell=:neuron, compartment=:axon),
+        mr.Spheres(radius=2., cell=:neuron, compartment=:axon),
+    ], properties)
+    @test composite.volume.free_index isa GeometryTupleProperties
+    @test composite.surface.free_indices isa GeometryTupleProperties
+    @test composite.free_parameter_tables === fixed.free_parameter_tables ||
+          composite.free_parameter_tables.volume_indices ==
+          fixed.free_parameter_tables.volume_indices
+
+    simulation = mr.Simulation(
+        [], geometry=geometry, properties=properties, timestep=1.,
+    )
+    @test simulation.geometry.free_parameter_tables.volume_indices ==
+          fixed.free_parameter_tables.volume_indices
+end
+
+@testset "Volume factors" begin
     origin = SVector(0., 0., 0.)
     outside = SVector(3., 0., 0.)
     for (field, lookup) in ((:relative_diffusivity, relative_diffusivity), (:volume_density, volume_density))

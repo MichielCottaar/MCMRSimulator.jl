@@ -38,14 +38,19 @@ export FixedGeometry, Intersection, flip, IsInside, collision_normal,
     FixedGeometry
 
 The fixed representation of a user-defined geometry used by the simulation.
-It contains the geometry and all fixed state needed for geometry queries.
+It contains the geometry, fixed property trees, and lookup tables needed for
+geometry queries. `free_parameter_tables` and `bound_parameter_tables` hold the
+corresponding pool-family tables when the geometry was fixed with
+`GlobalProperties`; otherwise they are `nothing`.
 """
-struct FixedGeometry{G <: PhysicalGeometry{3}, V, S, O, M <: FixedMolecularPools}
+struct FixedGeometry{G <: PhysicalGeometry{3}, V, S, O, M <: FixedMolecularPools, TF, TB}
     geometry::G
     volume::V
     surface::S
     susceptibility::O
     molecular_pools::M
+    free_parameter_tables::TF
+    bound_parameter_tables::TB
 end
 
 """

@@ -5,6 +5,7 @@ import ...User.Obstructions.ObstructionGroups: geometry_id
 import ...User.SplitMesh: components
 import ...Internal.Properties: GeometryProperties, GeometryLeafProperties, GeometryVectorProperties, GeometryTupleProperties, GeometryPoolProperties, geometry_id_properties, select_pool_tree
 import ....MolecularPoolsConfig: FixedMolecularPools, FixedFreePool, FixedBoundPool
+import ....Properties: GlobalParameterTables
 import ...User.Obstructions.Fields: value_for_pool
 import StaticArrays: SVector
 
@@ -19,6 +20,59 @@ const _surface_fields = (
 const _surface_fields_with_geometry_id = (_surface_fields..., :geometry_id)
 
 _source_geometry_ids(group) = [geometry_id(group[index]) for index in 1:length(group)]
+
+function _global_index_tree(group, table, category::Symbol, layer; surface=false, indices=nothing)
+    cell = group.cell.value
+    compartment_field = group.compartment
+    compartments = compartment_field.value
+    lookup = surface ? table.surface_indices : table.volume_indices
+    if isglobal(compartment_field)
+        key = (cell, compartments, layer)
+        return GeometryLeafProperties(lookup[key])
+    end
+    selected_indices = isnothing(indices) ? eachindex(compartments) : indices
+    values = map(selected_indices) do i
+        key = (cell, compartments[i], layer)
+        lookup[key]
+    end
+    isempty(values) ?
+        GeometryVectorProperties{eltype(values),GeometryLeafProperties{eltype(values)}}(
+            GeometryLeafProperties{eltype(values)}[],
+        ) :
+        GeometryVectorProperties(values)
+end
+
+function _global_volume_indices(group, global_parameter_tables; layer=nothing, indices=nothing)
+    isnothing(global_parameter_tables) && return NamedTuple()
+    (;
+        free_index=_global_index_tree(
+            group, global_parameter_tables.free, :inside, layer; indices,
+        ),
+        bound_index=_global_index_tree(
+            group, global_parameter_tables.bound, :inside, layer; indices,
+        ),
+    )
+end
+
+function _global_surface_indices(
+    group,
+    global_parameter_tables;
+    category=:surface,
+    layer=nothing,
+    indices=nothing,
+)
+    isnothing(global_parameter_tables) && return NamedTuple()
+    (;
+        free_indices=_global_index_tree(
+            group, global_parameter_tables.free, category, layer;
+            surface=true, indices,
+        ),
+        bound_indices=_global_index_tree(
+            group, global_parameter_tables.bound, category, layer;
+            surface=true, indices,
+        ),
+    )
+end
 
 """Validate the domain of the dimensionless volume factors during fixing."""
 function validate_volume_factor(name::Symbol, value)
@@ -420,6 +474,7 @@ function fix_properties(
     dwell_time=0.,
     surface_relaxivity=0.,
     surface_density=nothing,
+    global_parameter_tables=nothing,
 )
     validate_pool_references(group, molecular_pools)
     (
@@ -427,8 +482,9 @@ function fix_properties(
             _volume_properties(group, :inside, molecular_pools),
             (compartment=_compartment_property(group, :inside),),
             (cell=_cell_property(group),),
+            _global_volume_indices(group, global_parameter_tables),
         ),
-        surface = _surface_properties(
+        surface = merge(_surface_properties(
             group,
             :surface,
             molecular_pools;
@@ -437,7 +493,7 @@ function fix_properties(
             dwell_time,
             surface_relaxivity,
             surface_density,
-        ),
+        ), _global_surface_indices(group, global_parameter_tables)),
     )
 end
 
@@ -449,6 +505,7 @@ function fix_properties(
     dwell_time=0.,
     surface_relaxivity=0.,
     surface_density=nothing,
+    global_parameter_tables=nothing,
 )
     validate_pool_references(group, molecular_pools)
     triangle_components = components(group)
@@ -473,11 +530,32 @@ function fix_properties(
         ], molecular_pools, _pool_family(field, :surface))
         for field in _surface_fields_with_geometry_id
     ))
+    if !isnothing(global_parameter_tables)
+        component_indices = [
+            findall(==(component), triangle_components)
+            for component in unique(triangle_components)
+        ]
+        surface = merge(surface, (
+            free_indices=GeometryVectorProperties([
+                _global_index_tree(
+                    group, global_parameter_tables.free, :surface, nothing;
+                    surface=true, indices,
+                ) for indices in component_indices
+            ]),
+            bound_indices=GeometryVectorProperties([
+                _global_index_tree(
+                    group, global_parameter_tables.bound, :surface, nothing;
+                    surface=true, indices,
+                ) for indices in component_indices
+            ]),
+        ))
+    end
     (
         volume = merge(
             _volume_properties(group, :inside, molecular_pools),
             (compartment=_compartment_property(group, :inside),),
             (cell=_cell_property(group),),
+            _global_volume_indices(group, global_parameter_tables),
         ),
         surface,
     )
@@ -491,6 +569,7 @@ function fix_properties(
     dwell_time=0.,
     surface_relaxivity=0.,
     surface_density=nothing,
+    global_parameter_tables=nothing,
 )
     validate_pool_references(group, molecular_pools)
     use_spherical_endpoint = isglobal(group.use_spherical_endpoint) ?
@@ -525,12 +604,40 @@ function fix_properties(
         compartment = any(use_spherical_endpoint) ?
             GeometryTupleProperties((endpoint_label, cylinder_label)) : cylinder_label,
     ), (cell=_cell_property(group),))
+    if !isnothing(global_parameter_tables)
+        volume = merge(volume, (
+        free_index = any(use_spherical_endpoint) ?
+            GeometryTupleProperties((
+                _global_index_tree(group, global_parameter_tables.free, :inside, nothing; indices=endpoint_indices),
+                _global_index_tree(group, global_parameter_tables.free, :inside, nothing; indices=cylinder_indices),
+            )) : _global_index_tree(group, global_parameter_tables.free, :inside, nothing; indices=cylinder_indices),
+        bound_index = any(use_spherical_endpoint) ?
+            GeometryTupleProperties((
+                _global_index_tree(group, global_parameter_tables.bound, :inside, nothing; indices=endpoint_indices),
+                _global_index_tree(group, global_parameter_tables.bound, :inside, nothing; indices=cylinder_indices),
+            )) : _global_index_tree(group, global_parameter_tables.bound, :inside, nothing; indices=cylinder_indices),
+        ))
+    end
     surface = NamedTuple{_surface_fields}(Tuple(
         any(use_spherical_endpoint) ?
             GeometryTupleProperties((getproperty(endpoint_surface, field), getproperty(cylinder_surface, field))) :
             getproperty(cylinder_surface, field)
         for field in _surface_fields
     ))
+    if !isnothing(global_parameter_tables)
+        surface = merge(surface, (
+        free_indices = any(use_spherical_endpoint) ?
+            GeometryTupleProperties((
+                _global_index_tree(group, global_parameter_tables.free, :surface, nothing; surface=true, indices=endpoint_indices),
+                _global_index_tree(group, global_parameter_tables.free, :surface, nothing; surface=true, indices=cylinder_indices),
+            )) : _global_index_tree(group, global_parameter_tables.free, :surface, nothing; surface=true, indices=cylinder_indices),
+        bound_indices = any(use_spherical_endpoint) ?
+            GeometryTupleProperties((
+                _global_index_tree(group, global_parameter_tables.bound, :surface, nothing; surface=true, indices=endpoint_indices),
+                _global_index_tree(group, global_parameter_tables.bound, :surface, nothing; surface=true, indices=cylinder_indices),
+            )) : _global_index_tree(group, global_parameter_tables.bound, :surface, nothing; surface=true, indices=cylinder_indices),
+        ))
+    end
     (volume=volume, surface=surface)
 end
 
@@ -542,11 +649,15 @@ function fix_properties(
     dwell_time=0.,
     surface_relaxivity=0.,
     surface_density=nothing,
+    global_parameter_tables=nothing,
 )
     validate_pool_references(group, molecular_pools)
     (
-        volume = merge(_zero_volume(molecular_pools), (cell=_cell_property(group),)),
-        surface = _surface_properties(
+        volume = merge(
+            _zero_volume(molecular_pools), (cell=_cell_property(group),),
+            _global_volume_indices(group, global_parameter_tables),
+        ),
+        surface = merge(_surface_properties(
             group,
             :surface,
             molecular_pools;
@@ -555,7 +666,7 @@ function fix_properties(
             dwell_time,
             surface_relaxivity,
             surface_density,
-        ),
+        ), _global_surface_indices(group, global_parameter_tables)),
     )
 end
 
@@ -621,6 +732,7 @@ function fix_properties(
     dwell_time=0.,
     surface_relaxivity=0.,
     surface_density=nothing,
+    global_parameter_tables=nothing,
 )
     validate_pool_references(group, molecular_pools)
     inner_volume = NamedTuple{_volume_fields}(
@@ -656,10 +768,34 @@ function fix_properties(
             _compartment_property(group, :outer_volume),
         )),
     ), (cell=_cell_property(group),))
+    if !isnothing(global_parameter_tables)
+        volume = merge(volume, (
+        free_index=GeometryTupleProperties((
+            _global_index_tree(group, global_parameter_tables.free, :inner_volume, 1),
+            _global_index_tree(group, global_parameter_tables.free, :outer_volume, 2),
+        )),
+        bound_index=GeometryTupleProperties((
+            _global_index_tree(group, global_parameter_tables.bound, :inner_volume, 1),
+            _global_index_tree(group, global_parameter_tables.bound, :outer_volume, 2),
+        )),
+        ))
+    end
     surface = NamedTuple{_surface_fields}(
         Tuple(GeometryTupleProperties((getproperty(inner_surface, field), getproperty(outer_surface, field)))
               for field in _surface_fields),
     )
+    if !isnothing(global_parameter_tables)
+        surface = merge(surface, (
+        free_indices=GeometryTupleProperties((
+            _global_index_tree(group, global_parameter_tables.free, :inner_surface, 1; surface=true),
+            _global_index_tree(group, global_parameter_tables.free, :outer_surface, 2; surface=true),
+        )),
+        bound_indices=GeometryTupleProperties((
+            _global_index_tree(group, global_parameter_tables.bound, :inner_surface, 1; surface=true),
+            _global_index_tree(group, global_parameter_tables.bound, :outer_surface, 2; surface=true),
+        )),
+        ))
+    end
     return (
         volume = volume,
         surface = surface,
