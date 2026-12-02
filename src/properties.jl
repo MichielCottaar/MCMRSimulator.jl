@@ -233,19 +233,25 @@ function GlobalProperties(;
     GlobalProperties(axes, values, extracellular)
 end
 
+const GlobalParameterLabel = Tuple{
+    Union{Nothing, Symbol}, Union{Nothing, Symbol}, Union{Nothing, Int},
+}
+
 """
     GlobalParameterTables
 
 Pool-ordered, deduplicated parameter vectors built from the label combinations
-used by a geometry. `surface_indices[key]` stores the outside/inside table
-indices for `(cell, compartment, layer)`; `volume_indices[key]` stores the
-volume table index.
+used by a geometry for one pool family. `surface_indices[key]` stores the
+outside/inside table indices for `(cell, compartment, layer)`;
+`volume_indices[key]` stores the volume table index.
+
+Volume table indices are sorted, so that if a spin is inside multiple volumes, it should select the first one.
 """
-struct GlobalParameterTables
-    volume::Vector{Vector{NamedTuple}}
-    volume_indices::Dict{NTuple{3, Any}, Int}
-    surface::Vector{Vector{NamedTuple}}
-    surface_indices::Dict{NTuple{3, Any}, SVector{2, Int}}
+struct GlobalParameterTables{Np, V, S}
+    volume::Vector{SVector{Np, V}}
+    volume_indices::Dict{GlobalParameterLabel, Int}
+    surface::Vector{SVector{Np, S}}
+    surface_indices::Dict{GlobalParameterLabel, Tuple{Int, Int}}
     extracellular::Dict{Symbol, Float64}
 end
 
@@ -372,74 +378,98 @@ function _checked_label_keys(properties::GlobalProperties, labels, axis_names)
     sort!(collect(keys); by=key -> _label_key_order(axes, key))
 end
 
-function _intern_parameter_vector!(table, values::Vector{NamedTuple})
+function _intern_parameter_vector!(table, values)
     index = findfirst(existing -> isequal(existing, values), table)
     isnothing(index) || return index
     push!(table, values)
     length(table)
 end
 
-function _intern_ordered_parameter_vector!(table, values::Vector{NamedTuple})
+function _intern_ordered_parameter_vector!(table, values)
     if isempty(table) || !isequal(last(table), values)
         push!(table, values)
     end
     length(table)
 end
 
+function _empty_global_parameter_table(
+    properties::GlobalProperties,
+    pools,
+    family::Symbol,
+    context::Symbol,
+)
+    isempty(pools) && return SVector{0, Union{}}[]
+
+    key = (
+        first(properties.axes.cell),
+        first(properties.axes.compartment),
+        first(properties.axes.layer),
+    )
+    cell, compartment, layer = key
+    parameters = [
+        _global_pool_parameters(
+            properties, pool, family, cell, compartment, layer, context;
+            inside=false,
+        ) for pool in pools
+    ]
+    row = SVector{length(pools)}(Tuple(parameters))
+    typeof(row)[]
+end
+
 """
     build_global_parameter_tables(properties, volume_labels, surface_labels)
 
-Build lookup tables for the `(cell, compartment, layer)` combinations present
-in a geometry. Labels must already exist in `properties`; unused axis labels
-(including `nothing`) are omitted. The surface table is shared between
-`inside=false` and `inside=true`, and extracellular values are copied intact.
+Build separate free- and bound-pool lookup tables for the `(cell, compartment,
+layer)` combinations present in a geometry. Labels must already exist in
+`properties`; unused axis labels (including `nothing`) are omitted. Each
+surface table is shared between `inside=false` and `inside=true`, and
+extracellular values are copied into both results.
 """
-function build_global_parameter_tables(
+function _build_global_parameter_tables(
     properties::GlobalProperties,
-    volume_labels,
-    surface_labels,
+    family::Symbol,
+    volume_keys,
+    surface_keys,
 )
-    axis_names = (:cell, :compartment, :layer)
-    volume_keys = _checked_label_keys(properties, volume_labels, axis_names)
-    surface_keys = _checked_label_keys(properties, surface_labels, axis_names)
-
-    volume_table = Vector{Vector{NamedTuple}}()
-    volume_indices = Dict{NTuple{3, Any}, Int}()
-    for (cell, compartment, layer) in volume_keys
-        parameters = NamedTuple[
+    pools = getproperty(properties.axes, family)
+    volume_candidates = [
+        SVector{length(pools)}(Tuple([
             _global_pool_parameters(
-                properties, pool, :free, cell, compartment, layer, :volume,
-            ) for pool in properties.axes.free
-        ]
-        append!(parameters, (
-            _global_pool_parameters(
-                properties, pool, :bound, cell, compartment, layer, :volume,
-            ) for pool in properties.axes.bound
-        ))
+                properties, pool, family, cell, compartment, layer, :volume,
+            ) for pool in pools
+        ])) for (cell, compartment, layer) in volume_keys
+    ]
+    volume_table = isempty(volume_candidates) ?
+        _empty_global_parameter_table(properties, pools, family, :volume) :
+        similar(volume_candidates, 0)
+    volume_indices = Dict{GlobalParameterLabel, Int}()
+    for ((cell, compartment, layer), parameters) in zip(
+        volume_keys, volume_candidates,
+    )
         volume_indices[(cell, compartment, layer)] =
             _intern_ordered_parameter_vector!(volume_table, parameters)
     end
 
-    surface_table = Vector{Vector{NamedTuple}}()
-    surface_indices = Dict{NTuple{3, Any}, SVector{2, Int}}()
-    for (cell, compartment, layer) in surface_keys
+    surface_candidates = [
+        SVector{length(pools)}(Tuple([
+            _global_pool_parameters(
+                properties, pool, family, cell, compartment, layer,
+                :surface; inside,
+            ) for pool in pools
+        ]))
+        for (cell, compartment, layer) in surface_keys
+        for inside in (false, true)
+    ]
+    surface_table = isempty(surface_candidates) ?
+        _empty_global_parameter_table(properties, pools, family, :surface) :
+        similar(surface_candidates, 0)
+    surface_indices = Dict{GlobalParameterLabel, Tuple{Int, Int}}()
+    for (i, (cell, compartment, layer)) in enumerate(surface_keys)
         indices = ntuple(2) do side
-            inside = side == 2
-            parameters = NamedTuple[
-                _global_pool_parameters(
-                    properties, pool, :free, cell, compartment, layer,
-                    :surface; inside,
-                ) for pool in properties.axes.free
-            ]
-            append!(parameters, (
-                _global_pool_parameters(
-                    properties, pool, :bound, cell, compartment, layer,
-                    :surface; inside,
-                ) for pool in properties.axes.bound
-            ))
+            parameters = surface_candidates[2(i - 1) + side]
             _intern_parameter_vector!(surface_table, parameters)
         end
-        surface_indices[(cell, compartment, layer)] = SVector{2, Int}(indices)
+        surface_indices[(cell, compartment, layer)] = indices
     end
 
     GlobalParameterTables(
@@ -448,6 +478,24 @@ function build_global_parameter_tables(
         surface_table,
         surface_indices,
         copy(getfield(properties, :extracellular)),
+    )
+end
+
+function build_global_parameter_tables(
+    properties::GlobalProperties,
+    volume_labels,
+    surface_labels,
+)
+    axis_names = (:cell, :compartment, :layer)
+    volume_keys = _checked_label_keys(properties, volume_labels, axis_names)
+    surface_keys = _checked_label_keys(properties, surface_labels, axis_names)
+    (
+        free=_build_global_parameter_tables(
+            properties, :free, volume_keys, surface_keys,
+        ),
+        bound=_build_global_parameter_tables(
+            properties, :bound, volume_keys, surface_keys,
+        ),
     )
 end
 

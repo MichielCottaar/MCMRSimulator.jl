@@ -195,27 +195,32 @@ end
         [(:neuron, :axon, 1), (:neuron, :soma, 1)],
         [(:neuron, :axon, 1), (:neuron, :soma, 1)],
     )
-    axon_volume_index = tables.volume_indices[(:neuron, :axon, 1)]
-    soma_volume_index = tables.volume_indices[(:neuron, :soma, 1)]
+    axon_volume_index = tables.free.volume_indices[(:neuron, :axon, 1)]
+    soma_volume_index = tables.free.volume_indices[(:neuron, :soma, 1)]
     @test axon_volume_index != soma_volume_index
-    @test tables.volume[axon_volume_index][1].R1 == 0.3
-    @test tables.volume[soma_volume_index][1].R1 == 0.
+    @test tables.free.volume[axon_volume_index][1].R1 == 0.3
+    @test tables.free.volume[soma_volume_index][1].R1 == 0.
+    @test eltype(tables.free.volume) <: AbstractVector{<:NamedTuple}
+    @test isconcretetype(eltype(eltype(tables.free.volume)))
+    bound_volume_index = tables.bound.volume_indices[(:neuron, :axon, 1)]
+    @test tables.bound.volume[bound_volume_index] isa SVector{1}
 
-    axon_surface_indices = tables.surface_indices[(:neuron, :axon, 1)]
+    axon_surface_indices = tables.free.surface_indices[(:neuron, :axon, 1)]
     @test axon_surface_indices[1] != axon_surface_indices[2]
-    outside_parameters = tables.surface[axon_surface_indices[1]]
-    @test outside_parameters[1].dwell_time_from_free == [2.0]
-    @test outside_parameters[1].dwell_time_from_free isa SVector{1, Float64}
-    @test outside_parameters[2].dwell_time_from_free == [3.0]
-    @test tables.extracellular == properties.extracellular
+    bound_surface_indices = tables.bound.surface_indices[(:neuron, :axon, 1)]
+    bound_outside_parameters = tables.bound.surface[bound_surface_indices[1]]
+    @test bound_outside_parameters[1].dwell_time_from_bound == [2.0, 3.0]
+    @test bound_outside_parameters[1].dwell_time_from_bound isa SVector{2, Float64}
+    @test tables.free.extracellular == properties.extracellular
+    @test tables.bound.extracellular == properties.extracellular
 
     filtered = mr.Properties.build_global_parameter_tables(
         properties,
         [(:neuron, :axon, 1)],
         [(:neuron, :axon, 1)],
     )
-    @test !haskey(filtered.volume_indices, (nothing, :axon, 1))
-    @test !haskey(filtered.volume_indices, (:neuron, :axon, nothing))
+    @test !haskey(filtered.free.volume_indices, (nothing, :axon, 1))
+    @test !haskey(filtered.free.volume_indices, (:neuron, :axon, nothing))
     @test_throws ArgumentError mr.Properties.build_global_parameter_tables(
         properties, [(:unconfigured, :axon, 1)], [],
     )
@@ -239,10 +244,10 @@ end
         ],
         [],
     )
-    @test ordered.volume_indices[(:neuron, :axon, 1)] == 1
-    @test ordered.volume_indices[(:neuron, :soma, 1)] == 2
-    @test ordered.volume_indices[(:neuron, :dendrite, 1)] == 3
-    @test ordered.volume[1] == ordered.volume[3]
+    @test ordered.free.volume_indices[(:neuron, :axon, 1)] == 1
+    @test ordered.free.volume_indices[(:neuron, :soma, 1)] == 2
+    @test ordered.free.volume_indices[(:neuron, :dendrite, 1)] == 3
+    @test ordered.free.volume[1] == ordered.free.volume[3]
 end
 
     @testset "Volume factors" begin
