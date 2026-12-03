@@ -1836,10 +1836,10 @@ end
     @test empty_fixed.volume.R1.value == 0.0
     @test empty_fixed.volume.R2.value == 0.0
     @test empty_fixed.volume.off_resonance.value == 0.0
-    @test empty_fixed.surface.permeability.value == 0.0
-    @test empty_fixed.surface.dwell_time_from_free.value == SVector(0.0)
-    @test empty_fixed.surface.surface_relaxivity.value == 0.0
-    @test empty_fixed.surface.surface_density.value == 0.0
+    @test isnothing(empty_fixed.surface.permeability.value)
+    @test all(isnothing, empty_fixed.surface.dwell_time_from_free.value)
+    @test isnothing(empty_fixed.surface.surface_relaxivity.value)
+    @test isnothing(empty_fixed.surface.surface_density.value)
     @test_throws MethodError mr.fix(
         []; permeability=1.0, dwell_time=2.0, surface_relaxivity=3.0,
         surface_density=4.0,
