@@ -2648,26 +2648,20 @@ end
                     (position .<= SVector(0.75, 0.75, 0.75)))
                 for position in bounded_mesh_positions
             )
-            template = mr.fix(mesh)
-            mesh_fixed = GI.FixedGeometry(
-                mesh,
-                (
-                    R1=Properties.GeometryLeafProperties(0.),
-                    R2=Properties.GeometryLeafProperties(0.),
-                    off_resonance=Properties.GeometryLeafProperties(0.),
-                    relative_diffusivity=Properties.GeometryLeafProperties(1.),
-                    volume_density=Properties.GeometryLeafProperties(1.),
-                ),
-                Properties.GeometryLeafProperties(0.),
-                nothing,
-                template.free_parameter_tables, template.bound_parameter_tables,
-            )
+            mesh_fixed = mr.fix(mr.Mesh(
+                vertices=[
+                    [0., 0., 0.], [1., 0., 0.],
+                    [0., 1., 0.], [0., 0., 1.],
+                ],
+                triangles=[[1, 2, 3], [1, 2, 4], [1, 3, 4]],
+                myelin=false,
+            ))
             Random.seed!(4567)
             fixed_mesh_positions, fixed_mesh_indices = GI.inside_sampling(
                 mesh_fixed, mr.FixedFreePool{1}(), 1000.,
             )
             @test length(fixed_mesh_positions) / 1000 ≈ 1 / 6 rtol=0.1
-            @test all(index == [()] for index in fixed_mesh_indices)
+            @test all(index == [(1,)] for index in fixed_mesh_indices)
         end
         volume = GI.PhysicalGeometries.estimate_volume(
             sphere; nsamples=100_000, rng=Random.MersenneTwister(1234),
