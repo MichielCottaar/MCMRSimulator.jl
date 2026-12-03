@@ -788,20 +788,22 @@ function max_timestep_sticking(geometry::FixedGeometry, scaling)
         local_volume_density = volume_density(pool, geometry, index; inside)
         reference = _extracellular_parameters(geometry, pool)
         dwell_times = dwell_time_from_free(pool, geometry, index; inside)
+        reference_coefficient = 0.
+        local_coefficient = 0.
         for bound_pool in bound_pools
             density = surface_density(bound_pool, geometry, index; inside)
             bound_index = typeof(bound_pool).parameters[1]
             dwell = dwell_times[bound_index]
-            max_coefficient = max(
-                max_coefficient,
-                stick_rate_coefficient(
-                    density, dwell, reference.diffusivity, reference.volume_density,
-                ),
-                stick_rate_coefficient(
-                    density, dwell, local_diffusivity, local_volume_density,
-                ),
+            reference_coefficient += stick_rate_coefficient(
+                density, dwell, reference.diffusivity, reference.volume_density,
+            )
+            local_coefficient += stick_rate_coefficient(
+                density, dwell, local_diffusivity, local_volume_density,
             )
         end
+        max_coefficient = max(
+            max_coefficient, reference_coefficient, local_coefficient,
+        )
     end
     iszero(max_coefficient) && return Inf
     scaling / max_coefficient^2
