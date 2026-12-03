@@ -18,7 +18,7 @@ import ..PhysicalGeometries: rewrap, rewrap_extracted_wrapper, child_geometry, f
 import ..PhysicalGeometries: simplify
 import ..PhysicalGeometries: all_property_indices
 import ...Properties: GeometryProperties, GeometryLeafProperties, GeometryVectorProperties, GeometryTupleProperties
-import ...Properties: all_property_values
+import ...Properties: get_value
 import ...InsideViews: child_view
 import ....BoundingBoxes: BoundingBoxNotSupported
 
@@ -268,7 +268,12 @@ function bound_intersection_type(geometry::GroupGeometry, density)
             )
             for (index, child) in _indexed_children(geometry)
             for child_density in (_density_child(density, index),)
-            if any(!iszero, all_property_values(child_density))
+            if any(
+                property_index -> !iszero(first(get_value(
+                    child_density, property_index, nothing,
+                ))),
+                all_property_indices(child; volumes_only=true),
+            )
         )
     )
 end
@@ -462,7 +467,12 @@ function bound_intersection_type(geometry::GeometryTuple, density)
                 bound_intersection_type(child, _density_child(density, index)),
             )
             for (index, child) in _indexed_children(geometry)
-            if any(!iszero, all_property_values(_density_child(density, index)))
+            if any(
+                property_index -> !iszero(first(get_value(
+                    _density_child(density, index), property_index, nothing,
+                ))),
+                all_property_indices(child; volumes_only=true),
+            )
         )
     )
 end

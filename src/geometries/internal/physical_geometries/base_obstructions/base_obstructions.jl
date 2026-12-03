@@ -10,7 +10,7 @@ import ..PhysicalGeometries: child_geometry
 import ...InternalBoundingBoxes: InternalBoundingBox
 import ...InternalBoundingBoxes
 import ...Properties: GeometryLeafProperties
-import ...Properties: all_property_values
+import ...Properties: get_value
 import ..PhysicalGeometries: random_surface_positions, size_scale, distance_to_surface, _geometry_mesh, _mesh_result
 import ..PhysicalGeometries: inside_sampling_per_obstruction, finalise!
 import ..PhysicalGeometries: filter_bounding_box, _bounding_boxes_overlap
@@ -71,8 +71,11 @@ inside_indices_eltype(::Type{<:BaseObstruction}) = Tuple{}
 intersection_type(::Type{<:BaseObstruction}) = Tuple{}
 finalise!(::BaseObstruction) = nothing
 
-function bound_intersection_type(::BaseObstruction, density)
-    any(!iszero, all_property_values(density)) ? Union{Tuple{}} : Union{}
+function bound_intersection_type(geometry::BaseObstruction, density)
+    any(
+        index -> !iszero(first(get_value(density, index, nothing))),
+        all_property_indices(geometry; volumes_only=true),
+    ) ? Union{Tuple{}} : Union{}
 end
 
 function surface_sampling end
