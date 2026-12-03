@@ -203,6 +203,11 @@ function fix(
     debug=false,
 )
     debug isa Bool || throw(ArgumentError("debug must be a Bool"))
+    any(geometry isa FixedGeometry for geometry in geometries) &&
+        throw(ArgumentError(
+            "cannot fix a collection containing an already fixed geometry; " *
+            "pass the original user geometry instead",
+        ))
     if isempty(geometries)
         pool_names = (; free=tables.free.pool_names, bound=tables.bound.pool_names)
         volume = _zero_volume(pool_names)
