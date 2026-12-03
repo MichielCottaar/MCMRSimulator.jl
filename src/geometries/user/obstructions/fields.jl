@@ -5,9 +5,85 @@ module Fields
 
 import StaticArrays: SMatrix
 import .....Methods: get_rotation
-import .....MolecularPoolsConfig: PoolSpecificValues,
-    NoPoolKey, SinglePoolKey, SymmetricPoolPairKey, normalize_pool_key, pool_value,
-    pool_override, set_pool_value!, copy_pool_overrides!
+
+const PoolKey = Union{Symbol, Tuple{Symbol, Symbol}}
+const PoolValue{T} = Union{Nothing, T, Vector{Union{Nothing, T}}}
+
+abstract type PoolKeyStyle end
+struct NoPoolKey <: PoolKeyStyle end
+struct SinglePoolKey <: PoolKeyStyle end
+struct SymmetricPoolPairKey <: PoolKeyStyle end
+
+"""Mutable storage for a default value plus values keyed by one pool or a pool pair."""
+mutable struct PoolSpecificValues{T, K <: PoolKeyStyle}
+    default::PoolValue{T}
+    overrides::Dict{PoolKey, PoolValue{T}}
+end
+
+function PoolSpecificValues{T, K}(default=nothing) where {T, K <: PoolKeyStyle}
+    PoolSpecificValues{T, K}(default, Dict{PoolKey, PoolValue{T}}())
+end
+
+_pool_key_name(pool::Symbol) = pool
+_pool_key_name(pool::AbstractString) = Symbol(pool)
+
+function _pool_key_name(pool)
+    hasproperty(pool, :name) || throw(ArgumentError(
+        "pool keys must be named pool objects, Symbols, or Strings",
+    ))
+    name = getproperty(pool, :name)
+    name isa Symbol || throw(ArgumentError("pool names must be Symbols"))
+    name
+end
+
+normalize_pool_key(::Type{SinglePoolKey}, key) = key isa Tuple ? throw(ArgumentError(
+    "this pool value must be indexed by a single pool",
+)) : _pool_key_name(key)
+
+normalize_pool_key(::Type{NoPoolKey}, key) = throw(ArgumentError(
+    "this field is not pool-specific and cannot be indexed by a pool",
+))
+
+function normalize_pool_key(::Type{SymmetricPoolPairKey}, key)
+    key isa Tuple && length(key) == 2 || throw(ArgumentError(
+        "this pool value must be indexed by a pair of pools",
+    ))
+    names = (_pool_key_name(key[1]), _pool_key_name(key[2]))
+    isless(String(names[1]), String(names[2])) ? names : reverse(names)
+end
+
+normalize_pool_key(::PoolSpecificValues{T, K}, key) where {T, K} =
+    normalize_pool_key(K, key)
+
+function Base.getindex(values::PoolSpecificValues, key)
+    normalized_key = normalize_pool_key(values, key)
+    get(values.overrides, normalized_key, values.default)
+end
+
+function set_pool_value!(values::PoolSpecificValues, key, value)
+    normalized_key = normalize_pool_key(values, key)
+    values.overrides[normalized_key] = value
+    value
+end
+
+Base.setindex!(values::PoolSpecificValues, value, key) =
+    set_pool_value!(values, key, value)
+
+pool_value(values::PoolSpecificValues, key) = values[key]
+pool_override(values::PoolSpecificValues, key) =
+    get(values.overrides, normalize_pool_key(values, key), nothing)
+
+function copy_pool_overrides!(
+    destination::PoolSpecificValues,
+    source::PoolSpecificValues;
+    transform=identity,
+)
+    empty!(destination.overrides)
+    for (key, value) in source.overrides
+        destination.overrides[key] = transform(value)
+    end
+    destination
+end
 
 """
     Field{T}(name::Symbol[, description::String[, default_value::T]]; per_surface=false, per_volume=false, pool_specific=false, only_group=false, required=false)
