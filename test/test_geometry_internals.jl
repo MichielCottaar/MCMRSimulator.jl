@@ -15,6 +15,19 @@ const Meshes = GI.PhysicalGeometries.Meshes
 const Mesh = Meshes.Mesh
 const IntersectionGrid = GI.PhysicalGeometries.GridDispatch.IntersectionGrid
 const Grid = GI.PhysicalGeometries.Grids.Grid
+
+@testset "Optional components in vector properties" begin
+    optional = SVector{3, Union{Nothing, Float64}}(2., nothing, 4.)
+    @test GI.Properties._combine_optional_components(
+        SVector(3., 5., 7.), optional, +,
+    ) == SVector(5., 5., 11.)
+    @test GI.Properties._combine_optional_components(
+        SVector(3., 5., 7.), optional, *,
+    ) == SVector(6., 5., 28.)
+    @test GI._replace_optional_components(SVector(3., 5., 7.), optional) ==
+          SVector(2., 5., 4.)
+end
+
 finalised_grid(geometry; kwargs...) = begin
     grid = Grid(geometry; kwargs...)
     GI.PhysicalGeometries.finalise!(grid)

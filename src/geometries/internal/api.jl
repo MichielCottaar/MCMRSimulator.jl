@@ -465,6 +465,14 @@ function get_value(
     first(Properties.get_value(properties, collision.property_indices, pool))
 end
 
+function _replace_optional_components(
+    base::SVector{N, T},
+    override::SVector{N, Union{Nothing, T}},
+) where {N, T}
+    SVector{N, T}(ntuple(i -> something(override[i], base[i]), N))
+end
+_replace_optional_components(_, override) = override
+
 _global_parameter_table(geometry::FixedGeometry, ::FixedFreePool{I}) where {I} =
     (geometry.free_parameter_tables, I)
 _global_parameter_table(geometry::FixedGeometry, ::FixedBoundPool{I}) where {I} =
@@ -550,6 +558,7 @@ function (prop::Property{name})(
     if isnothing(surface_value)
         return isnothing(accumulator) ? base : after_volume
     end
+    surface_value = _replace_optional_components(base, surface_value)
     if isnothing(accumulator)
         return surface_value
     end

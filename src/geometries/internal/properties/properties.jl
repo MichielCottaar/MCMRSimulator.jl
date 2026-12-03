@@ -161,8 +161,16 @@ function _combine_values(combine, initial, properties::GeometryProperties, indic
         value, consumed = get_value(properties, index, pool)
         consumed == previous && continue
         previous = consumed
-        isnothing(value) && continue
-        total = combine(total, value)
+        if isnothing(value)
+            continue
+        end
+        total = map(total, value) do t, v
+            if isnothing(v)
+                t
+            else
+                combine(t, v)
+            end
+        end
     end
     total
 end
