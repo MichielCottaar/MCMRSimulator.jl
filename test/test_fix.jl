@@ -167,13 +167,16 @@ end
         R1_inside=2.0,
         permeability_surface=3.0,
     )
-    fixed = fix(group; dwell_time=4.0, surface_relaxivity=5.0, surface_density=6.0)
+    fixed = fix(group)
     @test fixed isa mr.Geometries.Fix.FixedGeometry
     @test fixed.volume.R1.value == 2.0
     @test fixed.surface.permeability.value == 3.0
     @test all(isnothing, fixed.surface.dwell_time_from_free.value)
     @test fixed.surface.surface_relaxivity.value === nothing
     @test fixed.surface.surface_density.value === nothing
+    @test_throws MethodError fix(
+        group; dwell_time=4.0, surface_relaxivity=5.0, surface_density=6.0,
+    )
     @test fix(fixed) === fixed
 
     grid_group = mr.Spheres(radius=1.0, grid_resolution=0.5)
@@ -235,7 +238,7 @@ end
         R1_inside=2.0,
         permeability_surface=[3.0, 4.0, 5.0, 6.0, 7.0, 8.0],
     )
-    fixed_mesh = fix(mesh; dwell_time=4.0, surface_relaxivity=5.0, surface_density=6.0)
+    fixed_mesh = fix(mesh)
     @test fixed_mesh.geometry isa mr.Geometries.Internal.PhysicalGeometries.Grids.Grid
     @test first(fixed_mesh.geometry.geometry.geometries) isa Meshes.Mesh
     @test fixed_mesh.volume.R1.value == 2.0
@@ -244,6 +247,9 @@ end
     @test all(isnothing, first(get_value(fixed_mesh.surface.dwell_time_from_free, (2, 2))))
     @test get_value(fixed_mesh.surface.surface_relaxivity, (1, 2)) == (nothing, (1, 2))
     @test get_value(fixed_mesh.surface.surface_density, (2, 2)) == (nothing, (2, 2))
+    @test_throws MethodError fix(
+        mesh; dwell_time=4.0, surface_relaxivity=5.0, surface_density=6.0,
+    )
 
     mesh.size_scale = 0.25
     fixed_mesh_override = fix(mesh)

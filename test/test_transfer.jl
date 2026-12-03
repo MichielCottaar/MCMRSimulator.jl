@@ -30,6 +30,7 @@ end
 
 @testset "Infinite-dwell pools do not perturb existing exchange" begin
     properties = mr.GlobalProperties(free=[:free], bound=[:bound])
+    properties.diffusivity[pool=:free] = 1.
     properties.surface_density[pool=:bound] = 1.
     properties.dwell_time[
         pool=:bound, target_pool=:free,
@@ -37,6 +38,7 @@ end
     extended_properties = mr.GlobalProperties(
         free=[:free], bound=[:bound, :dormant],
     )
+    extended_properties.diffusivity[pool=:free] = 1.
     extended_properties.surface_density[pool=:bound] = 1.
     extended_properties.surface_density[pool=:dormant] = 10.
     extended_properties.dwell_time[
@@ -46,8 +48,8 @@ end
         pool=:dormant, target_pool=:free,
     ] = Inf
     geometry = mr.Spheres(radius=1.)
-    legacy_geometry = mr.fix(geometry, properties; diffusivity=1.)
-    extended_geometry = mr.fix(geometry, extended_properties; diffusivity=1.)
+    legacy_geometry = mr.fix(geometry, properties)
+    extended_geometry = mr.fix(geometry, extended_properties)
 
     function sample_collision(fixed_geometry)
         positions, intersections = mr.Geometries.Internal.random_surface_positions(

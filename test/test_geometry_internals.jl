@@ -1749,19 +1749,27 @@ get_value(properties, index) = Properties.get_value(properties, index, property_
 end
 
 @testset "Geometry internals" begin
+    legacy_properties = mr.GlobalProperties(free=[:free], bound=[:bound])
+    legacy_properties.diffusivity[pool=:free] = 1.
+    legacy_properties.surface_relaxivity[pool=:free] = 5.
     fixed = mr.fix([
         mr.Walls(position=0.0, permeability_surface=Inf, surface_density=0.0, dwell_time_surface=2.0),
         mr.Walls(position=1.0, permeability_surface=3.0, surface_density=2.0, dwell_time_surface=4.0),
-    ]; diffusivity=1.0, surface_relaxivity=5.0)
+    ], legacy_properties)
     @test GI.max_permeability_non_inf(fixed) == 3.0
     @test GI.max_surface_relaxivity(fixed) == 5.0
     @test GI.min_dwell_time(fixed) == 4.0
     @test GI.max_timestep_sticking(fixed, 0.1) ≈
         0.1 * log(exp(-sqrt(π) * 2.0 / 4.0))^(-2)
 
+    local_properties = mr.GlobalProperties(free=[:free], bound=[:bound])
+    local_properties.diffusivity[pool=:free] = 2.
     local_pool = mr.fix(
-        mr.Spheres(radius=1., volume_density=0.5, relative_diffusivity=0.25);
-        diffusivity=2., surface_density=2., dwell_time=4.,
+        mr.Spheres(
+            radius=1., volume_density=0.5, relative_diffusivity=0.25,
+            surface_density=2., dwell_time_surface=4.,
+        ),
+        local_properties,
     )
     external_coefficient = 2 * sqrt(π) / (4 * sqrt(2.))
     local_coefficient = external_coefficient / (0.5 * sqrt(0.25))
@@ -1773,15 +1781,14 @@ end
     )
     properties_with_competing_bound.surface_density[pool=:bound_a] = 1.
     properties_with_competing_bound.surface_density[pool=:bound_b] = 1.
+    properties_with_competing_bound.diffusivity[pool=:free] = 1.
     properties_with_competing_bound.dwell_time[
         pool=:bound_a, target_pool=:free,
     ] = 2.
     properties_with_competing_bound.dwell_time[
         pool=:bound_b, target_pool=:free,
     ] = 4.
-    competing_bound = mr.fix(
-        mr.Spheres(radius=1.), properties_with_competing_bound; diffusivity=1.,
-    )
+    competing_bound = mr.fix(mr.Spheres(radius=1.), properties_with_competing_bound)
     total_sticking_coefficient = sqrt(π) / 2 + sqrt(π) / 4
     @test GI.max_timestep_sticking(competing_bound, 0.1) ≈
         0.1 / total_sticking_coefficient^2
@@ -1791,27 +1798,33 @@ end
         free=[:free_a, :free_b], bound=[:bound],
     )
     properties_with_competing_free.surface_density[pool=:bound] = 1.
+    properties_with_competing_free.diffusivity[pool=:free_a] = 1.
+    properties_with_competing_free.diffusivity[pool=:free_b] = 1.
     properties_with_competing_free.dwell_time[
         pool=:bound, target_pool=:free_a,
     ] = 2.
     properties_with_competing_free.dwell_time[
         pool=:bound, target_pool=:free_b,
     ] = Inf
-    competing_free = mr.fix(
-        mr.Spheres(radius=1.), properties_with_competing_free; diffusivity=1.,
-    )
+    competing_free = mr.fix(mr.Spheres(radius=1.), properties_with_competing_free)
     @test GI.max_timestep_sticking(competing_free, 0.1) ≈
         0.1 / (sqrt(π) / 2)^2
     @test GI.min_dwell_time(competing_free) == 2.
 
+    zero_density_properties = mr.GlobalProperties(free=[:free], bound=[:bound])
+    zero_density_properties.diffusivity[pool=:free] = 1.
+    zero_density_properties.surface_density[pool=:bound] = 1.
+    zero_density_properties.dwell_time[pool=:bound, target_pool=:free] = 2.
     zero_density_pool = mr.fix(
-        mr.Spheres(radius=1., volume_density=0.);
-        diffusivity=1., surface_density=1., dwell_time=2.,
+        mr.Spheres(radius=1., volume_density=0.), zero_density_properties,
     )
     @test_throws ArgumentError GI.max_timestep_sticking(zero_density_pool, 0.1)
+    zero_diffusivity_properties = mr.GlobalProperties(free=[:free], bound=[:bound])
+    zero_diffusivity_properties.diffusivity[pool=:free] = 1.
+    zero_diffusivity_properties.surface_density[pool=:bound] = 1.
+    zero_diffusivity_properties.dwell_time[pool=:bound, target_pool=:free] = 2.
     zero_diffusivity_pool = mr.fix(
-        mr.Spheres(radius=1., relative_diffusivity=0.);
-        diffusivity=1., surface_density=1., dwell_time=2.,
+        mr.Spheres(radius=1., relative_diffusivity=0.), zero_diffusivity_properties,
     )
     @test_throws ArgumentError GI.max_timestep_sticking(zero_diffusivity_pool, 0.1)
 
@@ -1827,11 +1840,10 @@ end
     @test empty_fixed.surface.dwell_time_from_free.value == SVector(0.0)
     @test empty_fixed.surface.surface_relaxivity.value == 0.0
     @test empty_fixed.surface.surface_density.value == 0.0
-    configured_empty = mr.fix([]; permeability=1.0, dwell_time=2.0, surface_relaxivity=3.0, surface_density=4.0)
-    @test configured_empty.surface.permeability.value == 1.0
-    @test configured_empty.surface.dwell_time_from_free.value == SVector(2.0)
-    @test configured_empty.surface.surface_relaxivity.value == 3.0
-    @test configured_empty.surface.surface_density.value == 4.0
+    @test_throws MethodError mr.fix(
+        []; permeability=1.0, dwell_time=2.0, surface_relaxivity=3.0,
+        surface_density=4.0,
+    )
 
     property_geometry = mr.fix(
         mr.Spheres(
