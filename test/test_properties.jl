@@ -6,7 +6,7 @@ import Random
 import MCMRSimulator as mr
 import MCMRSimulator.Geometries.Fix: fix
 import MCMRSimulator.Geometries.Internal:
-    IsInside, isinside_fixed, maximum_relative_diffusivity
+    IsInside, isinside_fixed, maximum_diffusivity
 import MCMRSimulator.Geometries.Internal.Properties:
     GeometryLeafProperties, GeometryVectorProperties, GeometryTupleProperties,
     GeometryPoolProperties, additional_product_factor,
@@ -1144,12 +1144,14 @@ end
         ) == 1.
     end
 
-    @testset "Maximum relative diffusivity timestep scaling" begin
-        slow = fix(mr.Spheres(radius=1., relative_diffusivity=0.25))
-        @test maximum_relative_diffusivity(slow) == 1.
+    @testset "Maximum diffusivity timestep scaling" begin
+        properties = mr.GlobalProperties()
+        properties.diffusivity = 2.
+        slow = fix(mr.Spheres(radius=1., relative_diffusivity=0.25), properties)
+        @test maximum_diffusivity(slow) == 2.
 
-        fast = fix(mr.Spheres(radius=[1., 2.], relative_diffusivity=[0.5, 3.]))
-        @test maximum_relative_diffusivity(fast) == 3.
+        fast = fix(mr.Spheres(radius=[1., 2.], relative_diffusivity=[0.5, 3.]), properties)
+        @test maximum_diffusivity(fast) == 6.
 
         simulation = mr.Simulation(
             [],

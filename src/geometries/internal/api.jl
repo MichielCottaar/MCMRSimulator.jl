@@ -34,7 +34,7 @@ export FixedGeometry, Intersection, flip, IsInside, collision_normal,
     volume, surface,
     surface_label, volume_labels, inside_labels, bound_label,
     permeability_probability, max_directional_permeability_probability,
-    maximum_relative_diffusivity,
+    maximum_diffusivity,
     susceptibility_off_resonance, off_resonance_gradient
 
 """
@@ -99,21 +99,25 @@ end
 
 inside_cache_type(geometry::FixedGeometry) = Vector{inside_indices_eltype(typeof(geometry.geometry))}
 
-"""Maximum volume density considering the `GlobalProperties`, not the geometry-specific updates."""
+"""Maximum volume density including the extracellular default and local geometry values."""
 function _maximum_volume_density(geometry::FixedGeometry, pool::FixedFreePool)
-    tables, pool_index = _global_parameter_table(geometry, pool)
-    isnothing(tables) && return pool.volume_density
-    maximum(
-        (parameters[pool_index].volume_density for parameters in tables.volume);
-        init=tables.extracellular[pool_index].volume_density,
-    )
+    maximum_density = volume_density(pool, geometry, IsInside(nothing))
+    for index in all_property_indices(geometry.geometry; volumes_only=true)
+        maximum_density = max(
+            maximum_density,
+            volume_density(pool, geometry, index; inside=true),
+        )
+    end
+    maximum_density
 end
 
+"""Whether the extracellular default and every local volume density are one."""
 function _all_volume_densities_one(geometry::FixedGeometry, pool::FixedFreePool)
-    tables, pool_index = _global_parameter_table(geometry, pool)
-    isnothing(tables) && return isone(pool.volume_density)
-    isone(tables.extracellular[pool_index].volume_density) &&
-        all(parameters -> isone(parameters[pool_index].volume_density), tables.volume)
+    isone(volume_density(pool, geometry, IsInside(nothing))) || return false
+    all(
+        isone(volume_density(pool, geometry, index; inside=true))
+        for index in all_property_indices(geometry.geometry; volumes_only=true)
+    )
 end
 
 is_liminal(geometry::FixedGeometry) = is_liminal(typeof(geometry.geometry))
@@ -205,7 +209,7 @@ Base.length(geometry::FixedGeometry) =
 
 function bound_intersection_type(geometry::FixedGeometry)
     indices_types = Any[]
-    for pool in geometry.molecular_pools.bound
+    for pool in _bound_pool_tokens(geometry)
         pool_indices_type = bound_intersection_type(
             geometry.geometry,
             Properties.select_pool_tree(geometry.surface.surface_density, pool),
@@ -737,53 +741,41 @@ function stick_rate_coefficient(surface_density, dwell_time, diffusivity, volume
         (dwell_time * volume_density * sqrt(diffusivity))
 end
 
+_free_pool_tokens(geometry::FixedGeometry) =
+    (FixedFreePool{index}() for index in eachindex(geometry.free_parameter_tables.pool_names))
+_bound_pool_tokens(geometry::FixedGeometry) =
+    (FixedBoundPool{index}() for index in eachindex(geometry.bound_parameter_tables.pool_names))
+
+function _extracellular_parameters(geometry::FixedGeometry, pool::FixedPool)
+    tables, pool_index = _global_parameter_table(geometry, pool)
+    tables.extracellular[pool_index]
+end
+
 """Return the largest timestep permitted by local-pool surface-sticking constraints."""
 function max_timestep_sticking(geometry::FixedGeometry, scaling)
     max_coefficient = 0.
-    isempty(geometry.molecular_pools.free) && return Inf
-    isempty(geometry.molecular_pools.bound) && return Inf
-    for pool in geometry.molecular_pools.free
-        pool_diffusivity = pool.diffusivity
-        pool_density = pool.volume_density
-        geometry_states = (
-            (index, inside)
-            for index in all_property_indices(geometry.geometry)
-            for inside in (false, true)
-        )
-        surface_values_by_bound = map(geometry.molecular_pools.bound) do bound_pool
-            [
-                (
-                    surface_density(bound_pool, geometry, index; inside),
-                    volume_density(pool, geometry, index; inside),
-                    diffusivity(pool, geometry, index; inside),
-                    dwell_time_from_free(pool, geometry, index; inside),
-                )
-                for (index, inside) in geometry_states
-            ]
-        end
-        n_geometry_states = length(first(surface_values_by_bound))
-        all(length(values) == n_geometry_states for values in surface_values_by_bound) ||
-            throw(ArgumentError("pool property trees do not share a geometry structure"))
-        for geometry_index in 1:n_geometry_states
-            reference_coefficient = 0.
-            local_coefficient = 0.
-            for bound_index in eachindex(geometry.molecular_pools.bound)
-                density, local_volume_density, local_diffusivity, dwell_times =
-                    surface_values_by_bound[bound_index][geometry_index]
-                dwell = dwell_times[bound_index]
-                reference_coefficient += stick_rate_coefficient(
-                    density, dwell, pool_diffusivity, 1.,
-                )
-                local_coefficient += stick_rate_coefficient(
-                    density,
-                    dwell,
-                    local_diffusivity,
-                    local_volume_density,
-                )
-            end
-            # Check both the reference-water state and the pool-specific local state.
+    free_pools = collect(_free_pool_tokens(geometry))
+    bound_pools = collect(_bound_pool_tokens(geometry))
+    (isempty(free_pools) || isempty(bound_pools)) && return Inf
+
+    indices = all_property_indices(geometry.geometry)
+    for index in indices, inside in (false, true), pool in free_pools
+        local_diffusivity = diffusivity(pool, geometry, index; inside)
+        local_volume_density = volume_density(pool, geometry, index; inside)
+        reference = _extracellular_parameters(geometry, pool)
+        dwell_times = dwell_time_from_free(pool, geometry, index; inside)
+        for bound_pool in bound_pools
+            density = surface_density(bound_pool, geometry, index; inside)
+            bound_index = typeof(bound_pool).parameters[1]
+            dwell = dwell_times[bound_index]
             max_coefficient = max(
-                max_coefficient, reference_coefficient, local_coefficient,
+                max_coefficient,
+                stick_rate_coefficient(
+                    density, dwell, reference.diffusivity, reference.volume_density,
+                ),
+                stick_rate_coefficient(
+                    density, dwell, local_diffusivity, local_volume_density,
+                ),
             )
         end
     end
@@ -793,42 +785,45 @@ end
 
 """Return the largest finite permeability in `geometry`, or zero if absent."""
 function max_permeability_non_inf(geometry::FixedGeometry)
-    values = (
-        value for pool in geometry.molecular_pools.free
-        for index in all_property_indices(geometry.geometry)
-        for inside in (false, true)
-        for value in (permeability(pool, geometry, index; inside),)
-        if !isinf(value)
-    )
-    maximum(values; init=0.)
+    maximum_permeability = 0.
+    for index in all_property_indices(geometry.geometry),
+        inside in (false, true),
+        pool in _free_pool_tokens(geometry)
+        value = permeability(pool, geometry, index; inside)
+        isinf(value) || (maximum_permeability = max(maximum_permeability, value))
+    end
+    maximum_permeability
 end
 
 """Return the largest surface-relaxation value in `geometry`."""
 function max_surface_relaxivity(geometry::FixedGeometry)
-    values = (
-        surface_relaxivity(pool, geometry, index; inside)
-        for pool in geometry.molecular_pools.free
-        for index in all_property_indices(geometry.geometry)
-        for inside in (false, true)
-    )
-    maximum(values; init=0.)
+    maximum_relaxivity = 0.
+    for index in all_property_indices(geometry.geometry),
+        inside in (false, true),
+        pool in _free_pool_tokens(geometry)
+        maximum_relaxivity = max(
+            maximum_relaxivity,
+            surface_relaxivity(pool, geometry, index; inside),
+        )
+    end
+    maximum_relaxivity
 end
 
 """Return the smallest effective bound-pool residence time where density is nonzero."""
 function min_dwell_time(geometry::FixedGeometry)
     minimum_dwell_time = Inf
-    for pool in geometry.molecular_pools.bound
-        for index in all_property_indices(geometry.geometry), inside in (false, true)
-            density = surface_density(pool, geometry, index; inside)
-            dwell_times = dwell_time_from_bound(pool, geometry, index; inside)
-            iszero(density) && continue
-            total_release_rate = sum(dwell_times) do dwell_time
-                iszero(dwell_time) ? Inf : isinf(dwell_time) ? 0. : inv(dwell_time)
-            end
-            effective_dwell_time = isinf(total_release_rate) ? 0. :
-                iszero(total_release_rate) ? Inf : inv(total_release_rate)
-            minimum_dwell_time = min(minimum_dwell_time, effective_dwell_time)
+    for index in all_property_indices(geometry.geometry),
+        inside in (false, true),
+        pool in _bound_pool_tokens(geometry)
+        density = surface_density(pool, geometry, index; inside)
+        dwell_times = dwell_time_from_bound(pool, geometry, index; inside)
+        iszero(density) && continue
+        total_release_rate = sum(dwell_times) do dwell_time
+            iszero(dwell_time) ? Inf : isinf(dwell_time) ? 0. : inv(dwell_time)
         end
+        effective_dwell_time = isinf(total_release_rate) ? 0. :
+            iszero(total_release_rate) ? Inf : inv(total_release_rate)
+        minimum_dwell_time = min(minimum_dwell_time, effective_dwell_time)
     end
     minimum_dwell_time
 end
@@ -919,50 +914,46 @@ function max_directional_permeability_probability(geometry::FixedGeometry, times
     maximum_permeability = 0.
     maximum_factor = 1.
 
-    for pool in geometry.molecular_pools.free
-        for index in all_property_indices(geometry.geometry)
-            inside_activity = volume_density(
-                pool, geometry, index; inside=true,
-            ) * sqrt(diffusivity(pool, geometry, index; inside=true))
-            outside_activity = volume_density(
-                pool, geometry, index; inside=false,
-            ) * sqrt(diffusivity(pool, geometry, index; inside=false))
-            activity_ratio = inside_activity / outside_activity
-            factor = iszero(activity_ratio) || !isfinite(activity_ratio) ?
-                Inf : sqrt(max(activity_ratio, inv(activity_ratio)))
+    for index in all_property_indices(geometry.geometry), pool in _free_pool_tokens(geometry)
+        inside_activity = volume_density(
+            pool, geometry, index; inside=true,
+        ) * sqrt(diffusivity(pool, geometry, index; inside=true))
+        outside_activity = volume_density(
+            pool, geometry, index; inside=false,
+        ) * sqrt(diffusivity(pool, geometry, index; inside=false))
+        activity_ratio = inside_activity / outside_activity
+        factor = iszero(activity_ratio) || !isfinite(activity_ratio) ?
+            Inf : sqrt(max(activity_ratio, inv(activity_ratio)))
 
-            for inside in (false, true)
-                surface_permeability = permeability(
-                    pool, geometry, index; inside,
-                )
-                iszero(surface_permeability) && continue
-                (surface_permeability >= 0 && !isnan(surface_permeability)) ||
-                    throw(ArgumentError("permeability values must be nonnegative"))
+        for inside in (false, true)
+            surface_permeability = permeability(pool, geometry, index; inside)
+            iszero(surface_permeability) && continue
+            (surface_permeability >= 0 && !isnan(surface_permeability)) ||
+                throw(ArgumentError("permeability values must be nonnegative"))
 
-                if iszero(activity_ratio) || !isfinite(activity_ratio)
-                    isinf(surface_permeability) && isapprox(activity_ratio, 1.; rtol=1e-12, atol=1e-12) && continue
-                    throw(ArgumentError(
-                        "A permeable surface cannot connect a zero-density or zero-diffusivity pool; " *
-                        "make the complete boundary impermeable.",
-                    ))
-                end
+            if iszero(activity_ratio) || !isfinite(activity_ratio)
+                isinf(surface_permeability) && isapprox(activity_ratio, 1.; rtol=1e-12, atol=1e-12) && continue
+                throw(ArgumentError(
+                    "A permeable surface cannot connect a zero-density or zero-diffusivity pool; " *
+                    "make the complete boundary impermeable.",
+                ))
+            end
 
-                if isinf(surface_permeability)
-                    isapprox(activity_ratio, 1.; rtol=1e-12, atol=1e-12) || throw(ArgumentError(
-                        "A perfectly permeable surface requires equal volume_density * " *
-                        "sqrt(relative_diffusivity) on both sides.",
-                    ))
-                    continue
-                end
+            if isinf(surface_permeability)
+                isapprox(activity_ratio, 1.; rtol=1e-12, atol=1e-12) || throw(ArgumentError(
+                    "A perfectly permeable surface requires equal volume_density * " *
+                    "sqrt(relative_diffusivity) on both sides.",
+                ))
+                continue
+            end
 
-                normed_rate = sqrt(timestep) * surface_permeability
-                base_probability = 1. - besseli0x(normed_rate)
-                probability = base_probability * factor
-                if probability > maximum_probability
-                    maximum_probability = probability
-                    maximum_permeability = surface_permeability
-                    maximum_factor = factor
-                end
+            normed_rate = sqrt(timestep) * surface_permeability
+            base_probability = 1. - besseli0x(normed_rate)
+            probability = base_probability * factor
+            if probability > maximum_probability
+                maximum_probability = probability
+                maximum_permeability = surface_permeability
+                maximum_factor = factor
             end
         end
     end
@@ -974,15 +965,23 @@ function max_directional_permeability_probability(geometry::FixedGeometry, times
     )
 end
 
-"""Return the largest relative-diffusivity leaf, or one if all are below one."""
-function maximum_relative_diffusivity(geometry::FixedGeometry)
+"""Return the largest absolute diffusivity across extracellular and local volume states."""
+function maximum_diffusivity(geometry::FixedGeometry)
+    maximum_value = 0.
     indices = all_property_indices(geometry.geometry; volumes_only=true)
-    values = (
-        diffusivity(pool, geometry, index; inside=true) / pool.diffusivity
-        for pool in geometry.molecular_pools.free
+    for pool in _free_pool_tokens(geometry)
+        maximum_value = max(
+            maximum_value,
+            diffusivity(pool, geometry, IsInside(nothing)),
+        )
         for index in indices
-    )
-    max(1., maximum(values; init=1.))
+            maximum_value = max(
+                maximum_value,
+                diffusivity(pool, geometry, index; inside=true),
+            )
+        end
+    end
+    maximum_value
 end
 
 """Return susceptibility-induced off-resonance for `geometry`."""
