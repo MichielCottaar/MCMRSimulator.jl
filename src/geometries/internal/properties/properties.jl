@@ -13,7 +13,21 @@ abstract type GeometryProperties{S} end
 Base.eltype(::GeometryProperties{S}) where {S} = S
 
 struct GeometryLeafProperties{S} <: GeometryProperties{S}
-    value :: S
+    value::S
+    is_set::Bool
+
+    GeometryLeafProperties{S}(value::S) where {S} = new{S}(value, true)
+    GeometryLeafProperties{S}(value::S, is_set::Bool) where {S} =
+        new{S}(value, is_set)
+end
+
+GeometryLeafProperties(value::S) where {S} = GeometryLeafProperties{S}(value)
+unset_property(::Type{S}) where {S} =
+    GeometryLeafProperties{S}(zero(S), false)
+
+function Base.getproperty(properties::GeometryLeafProperties, name::Symbol)
+    name === :value && !getfield(properties, :is_set) && return nothing
+    getfield(properties, name)
 end
 
 struct GeometryVectorProperties{S, G<:GeometryProperties{S}} <: GeometryProperties{S}
@@ -149,7 +163,10 @@ function get_all_values(properties::GeometryProperties{S}, index::Tuple) where {
     return get_all_values(properties.properties[child_index], index[2:end])
 end
 
-get_all_values(properties::GeometryLeafProperties{S}, ::Tuple) where {S} = Set{S}((properties.value, ))
+function get_all_values(properties::GeometryLeafProperties{S}, ::Tuple) where {S}
+    value = properties.value
+    isnothing(value) ? Set{S}() : Set{S}((value,))
+end
 
 function get_all_values(properties::GeometryPoolProperties, index::Tuple)
     Set{eltype(properties)}(Iterators.flatten(
@@ -168,6 +185,7 @@ function _combine_values(combine, initial, properties::GeometryProperties, indic
         value, consumed = get_value(properties, index, pool)
         consumed == previous && continue
         previous = consumed
+        isnothing(value) && continue
         total = combine(total, value)
     end
     total
@@ -199,6 +217,7 @@ function additional_product_factor(
     property_index = to_property_index(hit_volume)
     isnothing(property_index) && return one(eltype(properties))
     value, consumed = get_value(properties, property_index, pool)
+    isnothing(value) && return one(eltype(properties))
     inside_hit_volume = false
     for other_index in already_inside
         if other_index == hit_volume
@@ -257,8 +276,10 @@ function _all_property_values(properties::Tuple, pool=nothing)
     end
 
     all(property -> property isa GeometryLeafProperties, properties) && return (
-        length(properties) == 1 ? properties[1].value : Tuple(property.value for property in properties)
+        length(properties) == 1 ? properties[1].value :
+            Tuple(property.value for property in properties)
         for _ in 1:1
+        if all(property -> !isnothing(property.value), properties)
     )
 
     if all(property -> property isa GeometryPoolProperties || property isa GeometryLeafProperties, properties)

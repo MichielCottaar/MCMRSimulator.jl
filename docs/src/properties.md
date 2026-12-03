@@ -50,7 +50,9 @@ Both volume and surface densities are defined with resepect to some arbitarary t
 When the `volume_density` is set for individual free pools, this is in reference to that threshold.
 Geometry `volume_density` values multiply the pool density, with one contribution from each volume containing the spin.
 
-`surface_density` for bound pools is defined relative to this same threshold.
+`surface_density` for bound pools is defined relative to this same threshold and
+applies independently to each side of the surface. A single global value is
+therefore used on both sides.
 A crucial difference is that if this is set at the geometry level, this will override any global value set.
 By default, the `surface_density` is zero, so it should be set explicitly for a bound pool to actually contribute any spins.
 
@@ -63,4 +65,4 @@ Collision properties determine the behaviour of spins at the time of a collision
 - `permeability` sets the rate of spins passing through the surface (arbitrary units); it can also be set per free pool. Set it to infinity for a fully permeable surface and zero for an impermeable surface. If spins do not pass through, they undergo regular reflection or may get stuck. Its effect is adjusted for the timestep.
 
 ## Exchange parameters
-- `surface_density` sets the fallback density of stuck spins; a bound pool can supply its own `surface_density`. `dwell_time` supplies the fallback residence time, with pool-pair values available in `MolecularPools.dwell_time`; `dwell_time_from_free` and `dwell_time_from_bound` provide the corresponding destination-ordered values for each source pool. These settings can represent water temporarily stuck at membranes or spins in a membrane pool that exchanges with free water.
+- `surface_density` sets the fallback density of stuck spins per surface side; a bound pool can supply its own `surface_density`. `dwell_time` supplies the fallback residence time, with pool-pair values available in `MolecularPools.dwell_time`; `dwell_time_from_free` and `dwell_time_from_bound` provide the corresponding destination-ordered values for each source pool. These settings can represent water temporarily stuck at membranes or spins in a membrane pool that exchanges with free water.

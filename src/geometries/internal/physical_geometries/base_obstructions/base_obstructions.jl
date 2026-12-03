@@ -73,12 +73,37 @@ finalise!(::BaseObstruction) = nothing
 
 function bound_intersection_type(geometry::BaseObstruction, density)
     any(
-        index -> !iszero(first(get_value(density, index, nothing))),
+        index -> begin
+            value = first(get_value(density, index, nothing))
+            isnothing(value) || !iszero(value)
+        end,
         all_property_indices(geometry; volumes_only=true),
     ) ? Union{Tuple{}} : Union{}
 end
 
 function surface_sampling end
+
+function _surface_density_values(geometry, density, density_at_index)
+    inside_density, outside_density = if isnothing(density_at_index)
+        value = something(density.value, 0.)
+        (value, value)
+    else
+        property_index = to_property_index(geometry, ())
+        (
+            Float64(density_at_index(property_index, true)),
+            Float64(density_at_index(property_index, false)),
+        )
+    end
+    all(value -> isfinite(value) && value >= 0., (inside_density, outside_density)) ||
+        throw(ArgumentError("surface density must be finite and nonnegative"))
+    # Each side has its own surface density, so both contribute to the total.
+    total_density = inside_density + outside_density
+    isfinite(total_density) || throw(ArgumentError("surface density must be finite"))
+    inside_density, outside_density, total_density
+end
+
+_sample_surface_sides(inside_density, outside_density, count) =
+    rand(count) .< (inside_density / (inside_density + outside_density))
 
 include("infinite_walls.jl")
 include("rounds.jl")
@@ -89,13 +114,19 @@ function random_surface_positions(
     geometry::BaseObstruction{N}, density::GeometryLeafProperties,
     bounding_box::InternalBoundingBoxes.InternalBoundingBox{N}, scale_density;
     include_gap=false,
+    density_at_index=nothing,
     kwargs...,
 ) where {N}
-    (iszero(scale_density) || iszero(density.value)) &&
-        return SVector{N, Float64}[], Tuple{Bool}[]
+    iszero(scale_density) && return SVector{N, Float64}[], Tuple{Bool}[]
 
-    positions = surface_sampling(geometry, density, scale_density)
-    inside = rand(Bool, length(positions))
+    inside_density, outside_density, total_density =
+        _surface_density_values(geometry, density, density_at_index)
+    iszero(total_density) && return SVector{N, Float64}[], Tuple{Bool}[]
+
+    positions = surface_sampling(
+        geometry, GeometryLeafProperties(total_density), scale_density,
+    )
+    inside = _sample_surface_sides(inside_density, outside_density, length(positions))
     return positions, [(i, ) for i in inside]
 end
 

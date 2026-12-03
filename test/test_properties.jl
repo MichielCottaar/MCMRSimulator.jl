@@ -383,6 +383,18 @@ end
         pool=:membrane, cell=:cell, compartment=:compartment,
         inside=true,
     ] = 0.7
+    properties.permeability[
+        pool=:water, cell=:cell, compartment=:compartment, inside=false,
+    ] = 0.6
+    properties.permeability[
+        pool=:water, cell=:cell, compartment=:compartment, inside=true,
+    ] = 0.7
+    properties.surface_density[
+        pool=:membrane, cell=:cell, compartment=:compartment, inside=false,
+    ] = 2.
+    properties.surface_density[
+        pool=:membrane, cell=:cell, compartment=:compartment, inside=true,
+    ] = 3.
 
     fixed = fix(
         mr.Spheres(radius=1., cell=:cell, compartment=:compartment),
@@ -397,6 +409,21 @@ end
     outside = internal.isinside_fixed(fixed, SVector(2., 0., 0.))
     @test mr.R1(free_pool, fixed, inside) == 0.4
     @test mr.R1(free_pool, fixed, outside) == 0.2
+    property_index = first(internal.all_property_indices(fixed.geometry))
+    @test mr.permeability(free_pool, fixed, property_index; inside=false) == 0.6
+    @test mr.permeability(free_pool, fixed, property_index; inside=true) == 0.7
+    @test mr.surface_density(
+        bound_pool, fixed, property_index; inside=false,
+    ) == 2.
+    @test mr.surface_density(
+        bound_pool, fixed, property_index; inside=true,
+    ) == 3.
+    sampled_positions, sampled_intersections = internal.random_surface_positions(
+        fixed, bound_pool, mr.BoundingBox(2.), 200.,
+    )
+    @test length(sampled_positions) ≈ 4π * 5. * 200. rtol=0.05
+    @test count(intersection -> intersection.inside, sampled_intersections) /
+          length(sampled_intersections) ≈ 3 / 5 atol=0.03
 
     geometry_contribution = fix(
         mr.Spheres(
@@ -413,6 +440,19 @@ end
         geometry_contribution,
         contribution_inside,
     ) == 0.5
+    explicit_surface = fix(
+        mr.Spheres(
+            radius=1., cell=:cell, compartment=:compartment,
+            permeability=0.9,
+        ),
+        properties,
+    )
+    @test mr.permeability(
+        first(explicit_surface.molecular_pools.free),
+        explicit_surface,
+        first(internal.all_property_indices(explicit_surface.geometry));
+        inside=true,
+    ) == 0.9
 
     outside_surface = internal.Intersection(
         0.5, (1,), (), SVector(1., 0., 0.), false, false,
@@ -801,10 +841,10 @@ end
         )) == [0., 3.]
         @test first(mr.Geometries.Internal.Properties.get_value(
             fixed_geometry.surface.dwell_time_from_free, (), fixed_pools.free[1],
-        )) == [5., 0.]
+        )) == [5., nothing]
         @test first(mr.Geometries.Internal.Properties.get_value(
             fixed_geometry.surface.dwell_time_from_bound, (), fixed_pools.bound[1],
-        )) == [5., 0.]
+        )) == [5., nothing]
         @test first(mr.Geometries.Internal.Properties.get_value(
             fixed_geometry.surface.bound_exchange, (), fixed_pools.bound[1],
         )) == [0., 2.]

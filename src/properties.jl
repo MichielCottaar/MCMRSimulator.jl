@@ -14,10 +14,16 @@ export GlobalProperties, GlobalParameterTables, build_global_parameter_tables
 
 Returns the default value of the property for the given pool.
 
-    {property}(fixed_pool, fixed_geometry, isinside)
+     {property}(fixed_pool, fixed_geometry, isinside)
 
 Returns the property value for the volumes containing the spin, combined with
 the pool's default value according to the property's accumulation rule.
+
+    {property}(fixed_pool, fixed_geometry, property_index; inside=true)
+
+Look up one geometry property path. The `inside` keyword selects the inside or
+outside side for surface properties; volume properties use the indexed volume
+when `inside=true` and the extracellular value otherwise.
 
     {property}(fixed_pool, fixed_geometry, isinside, collision)
 
@@ -136,9 +142,10 @@ Mutable, labeled multidimensional storage for global MRI and collision
 properties. `free` and `bound` name the available pools in each family.
 `cell` and `compartment` are ordered label axes; `nothing` is appended to each
 and always sorts last. The `layer` axis contains `1:max_layer`, followed by
-`nothing`; layer 1 is the innermost layer. Surface properties have an `inside::Bool` axis,
-fixed to `false` and `true`; it is not configurable and does not appear on
-volume properties. Exchange properties have `pool` and `target_pool` axes
+`nothing`; layer 1 is the innermost layer. Surface properties have an
+`inside::Bool` axis fixed to `false` and `true`; it is not configurable and
+does not appear on volume properties. `surface_density` is defined per side.
+Exchange properties have `pool` and `target_pool` axes
 whose families depend on the exchange parameter.
 
 Property values can be broadcast or assigned through named axes:

@@ -143,7 +143,8 @@ FreePool(name::AbstractString; kwargs...) = FreePool(Symbol(name); kwargs...)
 
 Define a bound molecular pool. Bound pools have zero diffusivity.
 `surface_density` is measured in μm relative to the reference free-water
-density. When unspecified, it inherits the global `Simulation.surface_density` value.
+density, per side of the surface. When unspecified, it inherits the global
+`Simulation.surface_density` value.
 Unspecified MRI properties inherit the corresponding global simulation value;
 explicit values, including zero, replace it.
 """

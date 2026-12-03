@@ -46,6 +46,35 @@ const InsideViews = GI.InsideViews
     @test collect(GI.all_property_indices(geometry; volumes_only=true)) ==
           [(1,), (3,)]
 end
+
+@testset "surface density callback follows group indices" begin
+    geometry = GeometryTuple((
+        BaseObstructions.Sphere(1.),
+        BaseObstructions.Sphere(1.),
+    ))
+    density = GI.Properties.GeometryTupleProperties((
+        GI.Properties.unset_property(Float64),
+        GI.Properties.unset_property(Float64),
+    ))
+    queried = Tuple{Tuple, Bool}[]
+    density_at_index = function (index, inside)
+        push!(queried, (index, inside))
+        index[1] == 1 ? 1. : 2.
+    end
+    _, indices = GI.PhysicalGeometries.random_surface_positions(
+        geometry,
+        density,
+        BoundingBoxes.InternalBoundingBox(; half_size=[2., 2., 2.]),
+        100.;
+        density_at_index,
+    )
+    @test !isempty(indices)
+    @test all(index -> first(index) in (1, 2), indices)
+    @test ((1,), true) in queried
+    @test ((1,), false) in queried
+    @test ((2,), true) in queried
+    @test ((2,), false) in queried
+end
 const IgnoreOverlapping = Transparents.IgnoreOverlapping
 const SizeScaleOverride = GI.SizeScaleOverride
 const size_scale = GI.size_scale
@@ -1686,13 +1715,13 @@ end
     @test GI.max_surface_relaxivity(fixed) == 5.0
     @test GI.min_dwell_time(fixed) == 4.0
     @test GI.max_timestep_sticking(fixed, 0.1) ≈
-        0.1 * log(exp(-sqrt(π) * 2.0 / 4.0 / 2))^(-2)
+        0.1 * log(exp(-sqrt(π) * 2.0 / 4.0))^(-2)
 
     local_pool = mr.fix(
         mr.Spheres(radius=1., volume_density=0.5, relative_diffusivity=0.25);
         diffusivity=2., surface_density=2., dwell_time=4.,
     )
-    external_coefficient = 2 * sqrt(π) / (2 * 4 * sqrt(2.))
+    external_coefficient = 2 * sqrt(π) / (4 * sqrt(2.))
     local_coefficient = external_coefficient / (0.5 * sqrt(0.25))
     @test GI.max_timestep_sticking(local_pool, 0.1) ≈
         0.1 / local_coefficient^2
@@ -1706,7 +1735,7 @@ end
         dwell_time=reshape([2., 4.], 1, 2),
     )
     competing_bound = mr.fix(mr.Spheres(radius=1.), pools_with_competing_bound; diffusivity=1.)
-    total_sticking_coefficient = sqrt(π) / 4 + sqrt(π) / 8
+    total_sticking_coefficient = sqrt(π) / 2 + sqrt(π) / 4
     @test GI.max_timestep_sticking(competing_bound, 0.1) ≈
         0.1 / total_sticking_coefficient^2
     @test GI.min_dwell_time(competing_bound) == 2.
@@ -1718,7 +1747,7 @@ end
     )
     competing_free = mr.fix(mr.Spheres(radius=1.), pools_with_competing_free; diffusivity=1.)
     @test GI.max_timestep_sticking(competing_free, 0.1) ≈
-        0.1 / (sqrt(π) / 4)^2
+        0.1 / (sqrt(π) / 2)^2
     @test GI.min_dwell_time(competing_free) == 2.
 
     zero_density_pool = mr.fix(

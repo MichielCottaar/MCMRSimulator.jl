@@ -337,7 +337,7 @@ property_fields = (
     Field{Float64}(:dwell_time, "Average time a particle stays stuck to the surface (ms).", per_surface=true, pool_specific=true),
     Field{Float64}(:free_exchange, "Symmetric free-pool exchange rate coefficient.", 0., per_volume=true, pool_specific=true),
     Field{Float64}(:bound_exchange, "Symmetric bound-pool exchange rate coefficient.", per_surface=true, pool_specific=true),
-    Field{Float64}(:surface_density, "Surface density of stuck particles relative to the volume density (um).", per_surface=true, pool_specific=true),
+    Field{Float64}(:surface_density, "Surface density of stuck particles per side relative to the volume density (um).", per_surface=true, pool_specific=true),
     Field{Float64}(:permeability, "Rate of particle passing through the obstruction in arbitrary units.", per_surface=true, pool_specific=true),
     Field{Float64}(:surface_relaxivity, "Rate of signal loss at each collision. The actual signal loss at each collision is e^(-x * sqrt(t)), where x is this rate and t is the timestep.", per_surface=true, pool_specific=true),
     Field{Float64}(:size_scale, "Size of the smallest obstructions. If not set explicitly, this will be determined by the minimum radius or distance between objects (see `size_scale`).", only_group=true),

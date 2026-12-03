@@ -63,7 +63,7 @@ end
         volume_density,
     )
 
-    @test length(positions) ≈ 6 * surface_density * volume_density rtol=0.05
+    @test length(positions) ≈ 12 * surface_density * volume_density rtol=0.05
     @test length(intersections) == length(positions)
     @test all(
         all(position .>= -0.5) && all(position .<= 0.5)

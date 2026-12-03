@@ -98,7 +98,7 @@ function get_intersection_params(
 end
 
 function _round_sampling(round::Round{N}, density, scale_density) where {N}
-    effective_density = density * scale_density
+    effective_density = (isnothing(density) ? 0. : density) * scale_density
     if N == 2
         nspins = rand(Poisson(2π * round.radius * effective_density))
         theta = rand(nspins) .* 2π

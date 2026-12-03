@@ -531,14 +531,20 @@ function (prop::Property{name})(
     retrieve_surface || return after_volume
 
     surface_value = get_value(getproperty(geometry.surface, name), collision, pool)
-    isnothing(accumulator) ? surface_value : accumulator(after_volume, surface_value)
+    if isnothing(surface_value)
+        return isnothing(accumulator) ? base : after_volume
+    end
+    if isnothing(accumulator)
+        return surface_value
+    end
+    accumulator(after_volume, surface_value)
 end
 
 function (prop::Property)(
     pool::FixedPool,
     geometry::FixedGeometry,
     property_index::Tuple;
-    inside=true,
+    inside::Bool=true,
 )
     inside_context = inside ? IsInside(property_index, (property_index,)) :
         IsInside(nothing)
@@ -609,7 +615,14 @@ function random_surface_positions(
         Properties.select_pool_tree(fixed_geometry.surface.surface_density, pool),
         bounding_box,
         sample_density;
-         include_gap, kwargs...,
+        include_gap,
+        density_at_index=(index, inside) -> surface_density(
+            pool,
+            fixed_geometry,
+            to_property_index(fixed_geometry.geometry, index);
+            inside,
+        ),
+        kwargs...,
     )
     
     positions, indices = _filter_to_box(all_positions, all_indices, bounding_box)
@@ -703,9 +716,12 @@ size_scale(geometry::FixedGeometry) = size_scale(geometry.geometry)
 
 Return the coefficient `C` in the finite-step sticking probability
 `1 - exp(-C * sqrt(timestep))`, using the local free-pool diffusivity and
-volume density.
+volume density. `surface_density` is the density on the colliding side of the
+surface.
 """
 function stick_rate_coefficient(surface_density, dwell_time, diffusivity, volume_density)
+    isnothing(surface_density) && (surface_density = 0.)
+    isnothing(dwell_time) && (dwell_time = 0.)
     if iszero(surface_density)
         return 0.
     elseif isinf(dwell_time)
@@ -722,7 +738,7 @@ function stick_rate_coefficient(surface_density, dwell_time, diffusivity, volume
     end
 
     surface_density * sqrt(π) /
-        (2 * dwell_time * volume_density * sqrt(diffusivity))
+        (dwell_time * volume_density * sqrt(diffusivity))
 end
 
 """Return the largest timestep permitted by local-pool surface-sticking constraints."""

@@ -44,7 +44,7 @@ These parameters determine how parameters behave when hitting the `geometry`.
 They can be overridden by entries in `properties`.
 - `MT_fraction`: the fraction of magnetisation transfered between the obstruction and the water spin at each collision.
 - `permeability`: the rate of spins passing through the surface in arbitrary units (set to infinity for fully permeable surface).
-- `surface_density`: Density of spins stuck on the surface relative to the volume density of hte free water.
+- `surface_density`: Density of spins stuck on each side of the surface relative to the volume density of the free water.
 - `dwell_time`: Typical time that spins will stay at the surface after getting stuck.
 Note that `MT_fraction` and `permeability` are internally adjusted to make their effect independent of the timestep.
 

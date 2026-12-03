@@ -301,13 +301,21 @@ function random_surface_positions(
     bounding_box::InternalBoundingBoxes.InternalBoundingBox{3},
     scale_density,
     ; include_gap=false,
+    density_at_index=nothing,
     kwargs...,
 )
-    positions = surface_sampling(cylinder, density, scale_density; include_gap)
-    indices = map(positions) do position
+    iszero(scale_density) && return SVector{3, Float64}[], Tuple{Int, Bool}[]
+    inside_density, outside_density, total_density =
+        _surface_density_values(cylinder, density, density_at_index)
+    iszero(total_density) && return SVector{3, Float64}[], Tuple{Int, Bool}[]
+    positions = surface_sampling(
+        cylinder, GeometryLeafProperties(total_density), scale_density; include_gap,
+    )
+    sides = _sample_surface_sides(inside_density, outside_density, length(positions))
+    indices = map(positions, sides) do position, inside
         axial = (position - cylinder.first) ⋅ cylinder.axis
         surface_index = axial == 0. ? 2 : axial == cylinder.length ? 3 : 1
-        (surface_index, rand(Bool))
+        (surface_index, inside)
     end
     positions, indices
 end

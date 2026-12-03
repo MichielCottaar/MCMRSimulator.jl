@@ -749,6 +749,7 @@ function random_surface_positions(
     scale_density,
     ; include_gap=false,
     no_deproject=false,
+    density_at_index=nothing,
     kwargs...,
 )
     positions = SVector{3, Float64}[]
@@ -757,12 +758,19 @@ function random_surface_positions(
     density_scale = prod(2 .* InternalBoundingBoxes.half_size(bounding_box)) /
         geometry.weighted_cell_volume[]
     for (cell_index, child) in enumerate(geometry.geometries)
+        child_density_at_index = isnothing(density_at_index) ? nothing :
+            (child_index, inside) -> density_at_index(
+                ((cell_index, zero(SVector{3, Float64})), child_index...),
+                inside,
+            )
         child_positions, child_indices = random_surface_positions(
             child,
             density.properties[cell_index],
             InternalBoundingBox(child; no_deproject=true, kwargs...),
             scale_density * density_scale * intracellular_scale * geometry.number_fractions[cell_index],
-            ; include_gap, no_deproject=true, kwargs...,
+            ; include_gap, no_deproject=true,
+            density_at_index=child_density_at_index,
+            kwargs...,
         )
         for (position, child_index) in zip(child_positions, child_indices)
             offset = _wrapped_offset(position, bounding_box)

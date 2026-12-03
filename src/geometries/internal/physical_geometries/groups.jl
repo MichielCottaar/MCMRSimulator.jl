@@ -269,9 +269,10 @@ function bound_intersection_type(geometry::GroupGeometry, density)
             for (index, child) in _indexed_children(geometry)
             for child_density in (_density_child(density, index),)
             if any(
-                property_index -> !iszero(first(get_value(
-                    child_density, property_index, nothing,
-                ))),
+                property_index -> begin
+                    value = first(get_value(child_density, property_index, nothing))
+                    isnothing(value) || !iszero(value)
+                end,
                 all_property_indices(child; volumes_only=true),
             )
         )
@@ -468,9 +469,12 @@ function bound_intersection_type(geometry::GeometryTuple, density)
             )
             for (index, child) in _indexed_children(geometry)
             if any(
-                property_index -> !iszero(first(get_value(
-                    _density_child(density, index), property_index, nothing,
-                ))),
+                property_index -> begin
+                    value = first(get_value(
+                        _density_child(density, index), property_index, nothing,
+                    ))
+                    isnothing(value) || !iszero(value)
+                end,
                 all_property_indices(child; volumes_only=true),
             )
         )
@@ -666,20 +670,23 @@ end
 
 function random_surface_positions(geometry::GroupGeometry{N}, density::GeometryProperties,
     bounding_box::InternalBoundingBox{N}, scale_density;
-    include_gap=false, kwargs...
+    include_gap=false, density_at_index=nothing, kwargs...
 ) where {N}
     IndexType = _append_type(intersection_type(typeof(geometry)), Bool)
-    (iszero(scale_density) ||
-     (density isa GeometryLeafProperties && iszero(density.value))) &&
+    iszero(scale_density) &&
         return SVector{N, Float64}[], IndexType[]
 
     _combine((let
+        child_density_at_index = isnothing(density_at_index) ? nothing :
+            (child_index, inside) -> density_at_index((index, child_index...), inside)
         values = random_surface_positions(
             child,
             _density_child(density, index),
             bounding_box,
             scale_density;
-            include_gap, kwargs...,
+            include_gap,
+            density_at_index=child_density_at_index,
+            kwargs...,
         )
         (values[1], [(index, child_index...) for child_index in values[2]])
      end for (index, child) in _indexed_children(geometry; include_gap)),

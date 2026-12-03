@@ -7,7 +7,7 @@
     local_diffusivity = global_diffusivity * relative_diffusivity
     local_volume_density = 2.5
     expected = surface_density * sqrt(π) /
-        (2 * dwell_time * local_volume_density * sqrt(local_diffusivity))
+        (dwell_time * local_volume_density * sqrt(local_diffusivity))
     @test mr.Geometries.Internal.stick_rate_coefficient(
         surface_density,
         dwell_time,
@@ -15,11 +15,11 @@
         local_volume_density,
     ) ≈ expected
 
-    legacy_expected = surface_density * sqrt(π) /
-        (2 * dwell_time * sqrt(global_diffusivity))
+    unit_density_expected = surface_density * sqrt(π) /
+        (dwell_time * sqrt(global_diffusivity))
     @test mr.Geometries.Internal.stick_rate_coefficient(
         surface_density, dwell_time, global_diffusivity, 1.,
-    ) ≈ legacy_expected
+    ) ≈ unit_density_expected
 
     @test mr.Geometries.Internal.stick_rate_coefficient(0., 1., 0., 0.) == 0.
     @test mr.Geometries.Internal.stick_rate_coefficient(1., Inf, 0., 0.) == 0.
@@ -120,7 +120,7 @@ end
         end
 
         stuck_spins = filter(mr.stuck, [all_spins...])
-        @test length(stuck_spins) ≈ nspins / 2 rtol=0.1
+        @test length(stuck_spins) ≈ 2nspins / 3 rtol=0.1
         (x, y, z) = [[mr.position(s)[dim] for s in stuck_spins] for dim in 1:3]
         for arr in (x, y, z)
             @test mean(arr) ≈ 0 atol=0.1
@@ -137,7 +137,7 @@ end
         all_spins = mr.Snapshot(nspins, s, 2)
         stuck_spins = filter(mr.stuck, all_spins)
 
-        relative_to_free = 2π * (0.4 + 0.6 * 2) * 2 / 4^2  # surface area * surface_density * #annuli / volume
+        relative_to_free = 2 * 2π * (0.4 + 0.6 * 2) * 2 / 4^2  # both surface sides * surface_density * #annuli / volume
         fraction_stuck = relative_to_free / (1 + relative_to_free)
         @test fraction_stuck ≈ length(stuck_spins) / nspins rtol=0.1
 
@@ -172,10 +172,10 @@ end
         nspins = 10000
         snapshot = mr.evolve(nspins, sim, 0)
         fraction_stuck = sum(mr.stuck.(snapshot)) / nspins
-        @test fraction_stuck ≈ 1//3 rtol=0.05
+        @test fraction_stuck ≈ 1//2 rtol=0.05
         snapshot2 = mr.evolve(snapshot, sim, 300)
         fraction_stuck = sum(mr.stuck.(snapshot2)) / nspins
-        @test fraction_stuck ≈ 1//3 rtol=0.07
+        @test fraction_stuck ≈ 1//2 rtol=0.07
         displacement = mr.position.(snapshot2) .- mr.position.(snapshot)
         for dim in (2, 3)
             @test var([d[dim] for d in displacement]) / (2 * 300) ≈ 2//3 * 3 rtol=0.05  # spends 2/3rd of time as free spin
@@ -188,7 +188,7 @@ end
         all_spins = mr.Snapshot(nspins, s, 1)
         stuck_spins = filter(mr.stuck, all_spins)
 
-        relative_to_free = 2π * 0.6 * (1 + 2) / 2^2  # surface area * surface_density / volume
+        relative_to_free = 2 * 2π * 0.6 * (1 + 2) / 2^2  # both surface sides * surface_density / volume
         fraction_stuck = relative_to_free / (1 + relative_to_free)
         @test fraction_stuck ≈ length(stuck_spins) / nspins rtol=0.1
 
@@ -257,7 +257,8 @@ end
                 snap2 = mr.evolve(snap1, simulation, 10)
                 displacement = mr.position.(snap2) .- mr.position.(snap1)
 
-                fraction_stuck = density / (1 + density)
+                effective_density = 2density
+                fraction_stuck = effective_density / (1 + effective_density)
                 @test var(map(d->d[2], displacement)) ≈ (1 - fraction_stuck) * 20 rtol=0.1
                 @test var(map(d->d[3], displacement)) ≈ (1 - fraction_stuck) * 20 rtol=0.1
                 @test all(map(d->(abs(d[1]) <= 1.00001), displacement))
@@ -277,7 +278,8 @@ end
             for dwell_time in (1, 2)
                 @testset "Density = $density; dwell_time = $dwell_time" begin
                     simulation = mr.Simulation(seq, geometry=geometry, diffusivity=2, surface_density=density, dwell_time=dwell_time)
-                    fraction_stuck = density / (1 + density)
+                    effective_density = 2density
+                    fraction_stuck = effective_density / (1 + effective_density)
                     release_rate = fraction_stuck / dwell_time
                     collision_rate = release_rate / (1 - fraction_stuck)
                     log_signal = log(mr.transverse(mr.readout(init, simulation, 3)) / length(init))
@@ -299,7 +301,7 @@ end
                 else
                     8π
                 end
-                fraction_stuck = surface_area / (surface_area + 3^3)
+                fraction_stuck = (2surface_area) / (2surface_area + 3^3)
                 @test sum(mr.stuck.(snap)) / length(snap) ≈ fraction_stuck rtol=0.02
             end
         end
