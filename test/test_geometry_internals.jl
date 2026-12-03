@@ -3443,6 +3443,10 @@ end
     @test fixed_pools.free[1] isa mr.MolecularPoolsConfig.FixedPool{1}
     @test fixed_pools.free[2] isa mr.MolecularPoolsConfig.FixedPool{2}
     @test fixed_pools.bound[1] isa mr.MolecularPoolsConfig.FixedPool{1}
+    @test mr.MolecularPoolsConfig.FixedFreePool{2}() isa
+          mr.MolecularPoolsConfig.FixedPool{2}
+    @test mr.MolecularPoolsConfig.FixedBoundPool{2}() isa
+          mr.MolecularPoolsConfig.FixedPool{2}
     pool_properties = Properties.GeometryPoolProperties((
         Properties.GeometryVectorProperties([1.0, 2.0]),
         Properties.GeometryVectorProperties([10.0, 20.0]),

@@ -197,6 +197,32 @@ struct FixedBoundPool{I, Nf, Nb} <: FixedPool{I, Nf, Nb}
     bound_exchange::SVector{Nb, Float64}
 end
 
+# Temporary index-only pool tokens for lookups through GlobalProperties. The
+# value fields remain for compatibility while pool values are being migrated.
+FixedFreePool{I}() where {I} = FixedFreePool{I, 0, 0}(
+    Symbol("free_pool_", I),
+    0.,
+    1.,
+    0.,
+    0.,
+    0.,
+    SVector{0, Float64}(),
+    SVector{0, Float64}(),
+    0.,
+    0.,
+)
+
+FixedBoundPool{I}() where {I} = FixedBoundPool{I, 0, 0}(
+    Symbol("bound_pool_", I),
+    0.,
+    0.,
+    0.,
+    0.,
+    0.,
+    SVector{0, Float64}(),
+    SVector{0, Float64}(),
+)
+
 function (prop::Property{name})(pool::FixedFreePool) where {name}
     for_free_pool(prop) || throw(ArgumentError(
         "Property $name is not defined for free pool $(pool.name)",
