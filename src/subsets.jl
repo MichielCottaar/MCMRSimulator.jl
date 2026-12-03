@@ -10,7 +10,7 @@ Functions:
 module Subsets
 import ..Spins: Snapshot, Spin
 import ..Simulations: Simulation, isinside, stuck
-import ..MolecularPoolsConfig: pool_name
+import ..Properties: FixedFreePool, FixedBoundPool
 
 _arguments = """
 - `geometry`: user geometry or view that is a subset of the geometry supplied to the simulation (default: the full simulation geometry).
@@ -18,6 +18,11 @@ _arguments = """
 - `pool`: select spins assigned to a specific pool by name or named pool object (default: no pool filtering). Cannot be combined with `bound`.
 - `inside`: set to true to return spins inside at least one obstruction in `geometry`, or false to return spins outside all its obstructions (default: whether spins are inside is not relevant). An integer selects spins inside exactly that many obstructions in `geometry`.
 """
+
+_pool_name(geometry, ::FixedFreePool{I}) where {I} =
+    geometry.free_parameter_tables.pool_names[I]
+_pool_name(geometry, ::FixedBoundPool{I}) where {I} =
+    geometry.bound_parameter_tables.pool_names[I]
 
 """
     Subset(; geometry=nothing, bound=nothing, pool=nothing, inside=nothing)
@@ -37,7 +42,7 @@ struct Subset
         !isnothing(bound) && !isnothing(pool) && throw(ArgumentError(
             "`bound` and `pool` cannot be specified together in a Subset",
         ))
-        new(geometry, bound, isnothing(pool) ? nothing : pool_name(pool), inside)
+        new(geometry, bound, isnothing(pool) ? nothing : Symbol(pool), inside)
     end
 end
 
@@ -61,10 +66,10 @@ get_subset(snapshot::Snapshot, simulation::Simulation; kwargs...) =
 function get_subset(snapshot::Snapshot, simulation::Simulation, subset::Subset)
     if !isnothing(subset.pool)
         configured_pools = (
-            simulation.geometry.molecular_pools.free...,
-            simulation.geometry.molecular_pools.bound...,
+            simulation.geometry.free_parameter_tables.pool_names...,
+            simulation.geometry.bound_parameter_tables.pool_names...,
         )
-        any(pool -> pool.name === subset.pool, configured_pools) || throw(ArgumentError(
+        subset.pool in configured_pools || throw(ArgumentError(
             "pool $(subset.pool) is not configured in this simulation",
         ))
     end
@@ -80,7 +85,11 @@ function get_subset(snapshot::Snapshot, simulation::Simulation, subset::Subset)
         include .&= (bound .== subset.bound)
     end
     if !isnothing(subset.pool)
-        include .&= [!isnothing(spin.pool) && spin.pool.name === subset.pool for spin in snapshot]
+        include .&= [
+            !isnothing(spin.pool) &&
+                _pool_name(simulation.geometry, spin.pool) === subset.pool
+            for spin in snapshot
+        ]
     end
     if !isnothing(subset.inside)
         number_inside = isnothing(subset.geometry) ?

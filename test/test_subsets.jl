@@ -13,24 +13,27 @@
 end
 
 @testset "Select spins by molecular pool" begin
-    pools = mr.MolecularPools(
-        free=[mr.FreePool(:water), mr.FreePool(:solute)],
-        bound=[mr.BoundPool(:membrane)],
+    properties = mr.GlobalProperties(
+        free=[:water, :solute],
+        bound=[:membrane],
     )
-    fixed = mr.fix([], pools)
+    fixed = mr.fix([], properties)
     simulation = mr.Simulation([], geometry=fixed)
     spins = mr.Spin{0}[]
     append!(spins, (
-        mr.Spin(nsequences=0, pool=pool)
-        for pool in (fixed.molecular_pools.free..., fixed.molecular_pools.bound...)
+        mr.Spin(nsequences=0, pool=mr.FixedFreePool{1}()),
+        mr.Spin(nsequences=0, pool=mr.FixedFreePool{2}()),
+        mr.Spin(nsequences=0, pool=mr.FixedBoundPool{1}()),
     ))
     snapshot = mr.Snapshot(spins)
 
-    @test [spin.pool.name for spin in mr.get_subset(snapshot, simulation; pool=:water)] == [:water]
-    @test [spin.pool.name for spin in mr.get_subset(snapshot, simulation; pool="solute")] == [:solute]
-    @test [spin.pool.name for spin in mr.get_subset(
+    @test [typeof(spin.pool) for spin in mr.get_subset(snapshot, simulation; pool=:water)] ==
+        [typeof(mr.FixedFreePool{1}())]
+    @test [typeof(spin.pool) for spin in mr.get_subset(snapshot, simulation; pool="solute")] ==
+        [typeof(mr.FixedFreePool{2}())]
+    @test [typeof(spin.pool) for spin in mr.get_subset(
         snapshot, simulation; pool=mr.BoundPool(:membrane),
-    )] == [:membrane]
+    )] == [typeof(mr.FixedBoundPool{1}())]
     @test_throws ArgumentError mr.Subset(bound=true, pool=:water)
     @test_throws ArgumentError mr.get_subset(snapshot, simulation; pool=:unknown)
 end
