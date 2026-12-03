@@ -18,7 +18,6 @@ include("scanners.jl")
 include("methods.jl")
 include("properties.jl")
 include("geometries/geometries.jl")
-include("molecular_pools.jl")
 include("reflections.jl")
 include("spins.jl")
 include("timesteps.jl")
@@ -105,10 +104,8 @@ export Property, R1, R2, off_resonance, diffusivity, volume_density,
     surface_density, dwell_time_from_free, dwell_time_from_bound, free_exchange, bound_exchange,
     permeability, surface_relaxivity, GlobalProperties
 
-import .MolecularPoolsConfig: FreePool, BoundPool, MolecularPools, FixedMolecularPools
 import .Properties: FixedPool, FixedFreePool, FixedBoundPool
-export FreePool, BoundPool, MolecularPools
-@compat public FixedPool, FixedFreePool, FixedBoundPool, FixedMolecularPools
+@compat public FixedPool, FixedFreePool, FixedBoundPool
 
 import .Plot: PlotPlane, plot_snapshot, plot_geometry, plot_trajectory, simulator_movie, plot_off_resonance, plot_sequence
 export PlotPlane, plot_snapshot, plot_geometry, plot_trajectory, simulator_movie, plot_off_resonance, plot_sequence
