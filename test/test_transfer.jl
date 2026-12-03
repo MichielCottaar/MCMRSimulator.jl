@@ -30,20 +30,20 @@ end
 
 @testset "Infinite-dwell pools do not perturb existing exchange" begin
     properties = mr.GlobalProperties(free=[:free], bound=[:bound])
-    properties.surface_density[pool=:bound, extracellular=true] = 1.
+    properties.surface_density[pool=:bound] = 1.
     properties.dwell_time[
-        pool=:bound, target_pool=:free, extracellular=true,
+        pool=:bound, target_pool=:free,
     ] = 0.5
     extended_properties = mr.GlobalProperties(
         free=[:free], bound=[:bound, :dormant],
     )
-    extended_properties.surface_density[pool=:bound, extracellular=true] = 1.
-    extended_properties.surface_density[pool=:dormant, extracellular=true] = 10.
+    extended_properties.surface_density[pool=:bound] = 1.
+    extended_properties.surface_density[pool=:dormant] = 10.
     extended_properties.dwell_time[
-        pool=:bound, target_pool=:free, extracellular=true,
+        pool=:bound, target_pool=:free,
     ] = 0.5
     extended_properties.dwell_time[
-        pool=:dormant, target_pool=:free, extracellular=true,
+        pool=:dormant, target_pool=:free,
     ] = Inf
     geometry = mr.Spheres(radius=1.)
     legacy_geometry = mr.fix(geometry, properties; diffusivity=1.)

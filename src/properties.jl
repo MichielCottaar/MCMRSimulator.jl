@@ -170,12 +170,16 @@ props.R1[extracellular=true, pool=:water] = 0.5
 props.R1[extracellular=false]
 ```
 
-An assignment without `cell`, `compartment`, or `layer` selectors affects both
-spaces. Adding any of those selectors limits the assignment to intracellular
-values. Extracellular values have the same pool and target-pool axes as their
-intracellular counterparts. A read without spatial selectors returns a named
-tuple with `intracellular` and `extracellular` entries;
-`extracellular=true` and `extracellular=false` select either side explicitly.
+For volume properties, an assignment without `cell`, `compartment`, or `layer`
+selectors affects both intracellular and extracellular spaces. Adding any of
+those selectors limits the assignment to intracellular values. Extracellular
+values have the same pool and target-pool axes as their intracellular
+counterparts. Surface-only properties instead apply to both sides of a surface
+unless selected with `inside`; they cannot be assigned to extracellular space.
+A read of a volume property without spatial selectors returns a named tuple
+with `intracellular` and `extracellular` entries.
+`extracellular=true` and `extracellular=false` select either volume side
+explicitly.
 """
 mutable struct GlobalProperties
     axes::NamedTuple
@@ -504,8 +508,9 @@ end
 Build separate free- and bound-pool lookup tables for the `(cell, compartment,
 layer)` combinations present in a geometry. Labels must already exist in
 `properties`; unused axis labels (including `nothing`) are omitted. Each
-surface table is shared between `inside=false` and `inside=true`, and
-extracellular values are copied into both results.
+surface table stores values for both sides (`inside=false` and `inside=true`).
+Extracellular values apply only to volume properties; surface properties are
+defined on the two sides of an actual surface.
 """
 function _build_global_parameter_tables(
     properties::GlobalProperties,
@@ -727,11 +732,25 @@ function _property_contexts(name::Symbol, selectors::NamedTuple; write=false)
     ()
 end
 
+_has_volume_context(name::Symbol) =
+    name !== :dwell_time && haskey(ALL_PROPERTIES, name) &&
+        is_volume_property(ALL_PROPERTIES[name])
+
+function _validate_extracellular_selector(name::Symbol, selectors::NamedTuple)
+    hasproperty(selectors, :extracellular) && !_has_volume_context(name) &&
+        throw(ArgumentError(
+            "$name is a surface property and cannot be assigned to extracellular space; " *
+            "use an inside selector to choose a surface side",
+        ))
+    nothing
+end
+
 _merge_selectors(existing::NamedTuple, added::NamedTuple) =
     merge(existing, added)
 
 function _property_selection(property::GlobalProperty, selectors::NamedTuple)
     selectors = _merge_selectors(property.selectors, selectors)
+    _validate_extracellular_selector(property.name, selectors)
     has_location_selector = any(
         key -> key in (:cell, :compartment, :layer, :inside),
         keys(selectors),
@@ -747,7 +766,7 @@ function _property_selection(property::GlobalProperty, selectors::NamedTuple)
         return extracellular ?
             _extracellular_selection(property.owner, property.name, selectors) :
             _intracellular_selection(property.owner, property.name, selectors)
-    elseif !has_location_selector
+    elseif !has_location_selector && _has_volume_context(property.name)
         return (
             intracellular=_intracellular_selection(
                 property.owner, property.name, selectors,
@@ -827,6 +846,12 @@ end
 
 function _set_property_selection!(property::GlobalProperty, value, selectors::NamedTuple)
     selectors = _merge_selectors(property.selectors, selectors)
+    _validate_extracellular_selector(property.name, selectors)
+    value isa NamedTuple && !_has_volume_context(property.name) &&
+        throw(ArgumentError(
+            "paired intracellular/extracellular values are not valid for " *
+            "surface-only property $(property.name); use inside selectors",
+        ))
     has_location_selector = any(
         key -> key in (:cell, :compartment, :layer, :inside),
         keys(selectors),
@@ -842,7 +867,9 @@ function _set_property_selection!(property::GlobalProperty, value, selectors::Na
     end
 
     write_intracellular = selected_location !== true
-    write_extracellular = if !isnothing(selected_location)
+    write_extracellular = if !_has_volume_context(property.name)
+        false
+    elseif !isnothing(selected_location)
         selected_location
     else
         !has_location_selector
@@ -900,6 +927,12 @@ end
 
 function _add_property_selection!(property::GlobalProperty, value, selectors::NamedTuple)
     selectors = _merge_selectors(property.selectors, selectors)
+    _validate_extracellular_selector(property.name, selectors)
+    value isa NamedTuple && !_has_volume_context(property.name) &&
+        throw(ArgumentError(
+            "paired intracellular/extracellular increments are not valid for " *
+            "surface-only property $(property.name); use inside selectors",
+        ))
     has_location_selector = any(
         key -> key in (:cell, :compartment, :layer, :inside),
         keys(selectors),
@@ -928,8 +961,8 @@ function _add_property_selection!(property::GlobalProperty, value, selectors::Na
     end
 
     write_intracellular = selected_location !== true
-    write_extracellular = !isnothing(selected_location) ?
-        selected_location : !has_location_selector
+    write_extracellular = _has_volume_context(property.name) &&
+        (!isnothing(selected_location) ? selected_location : !has_location_selector)
     intracellular_selectors = hasproperty(selectors, :extracellular) ?
         Base.structdiff(selectors, (; extracellular=nothing)) : selectors
 

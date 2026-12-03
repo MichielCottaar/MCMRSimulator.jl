@@ -148,8 +148,8 @@ end
     )
     properties.volume_density[pool=:free_a, extracellular=true] = 0.5
     properties.volume_density[pool=:free_b, extracellular=true] = 1.5
-    properties.surface_density[pool=:bound_a, extracellular=true] = 0.5
-    properties.surface_density[pool=:bound_b, extracellular=true] = 1.5
+    properties.surface_density[pool=:bound_a] = 0.5
+    properties.surface_density[pool=:bound_b] = 1.5
     multipool_geometry = mr.fix(mr.Spheres(radius=1.), properties)
     @test GI.iter_pools(Val(:free), multipool_geometry) ==
         (mr.FixedFreePool{1}(), mr.FixedFreePool{2}())
@@ -1730,13 +1730,13 @@ end
     properties_with_competing_bound = mr.GlobalProperties(
         free=[:free], bound=[:bound_a, :bound_b],
     )
-    properties_with_competing_bound.surface_density[pool=:bound_a, extracellular=true] = 1.
-    properties_with_competing_bound.surface_density[pool=:bound_b, extracellular=true] = 1.
+    properties_with_competing_bound.surface_density[pool=:bound_a] = 1.
+    properties_with_competing_bound.surface_density[pool=:bound_b] = 1.
     properties_with_competing_bound.dwell_time[
-        pool=:bound_a, target_pool=:free, extracellular=true,
+        pool=:bound_a, target_pool=:free,
     ] = 2.
     properties_with_competing_bound.dwell_time[
-        pool=:bound_b, target_pool=:free, extracellular=true,
+        pool=:bound_b, target_pool=:free,
     ] = 4.
     competing_bound = mr.fix(
         mr.Spheres(radius=1.), properties_with_competing_bound; diffusivity=1.,
@@ -1749,12 +1749,12 @@ end
     properties_with_competing_free = mr.GlobalProperties(
         free=[:free_a, :free_b], bound=[:bound],
     )
-    properties_with_competing_free.surface_density[pool=:bound, extracellular=true] = 1.
+    properties_with_competing_free.surface_density[pool=:bound] = 1.
     properties_with_competing_free.dwell_time[
-        pool=:bound, target_pool=:free_a, extracellular=true,
+        pool=:bound, target_pool=:free_a,
     ] = 2.
     properties_with_competing_free.dwell_time[
-        pool=:bound, target_pool=:free_b, extracellular=true,
+        pool=:bound, target_pool=:free_b,
     ] = Inf
     competing_free = mr.fix(
         mr.Spheres(radius=1.), properties_with_competing_free; diffusivity=1.,

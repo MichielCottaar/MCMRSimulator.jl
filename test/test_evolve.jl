@@ -64,7 +64,7 @@ end
     properties = mr.GlobalProperties(free=[:water, :slow], bound=[:membrane])
     properties.diffusivity[pool=:water, extracellular=true] = 3.
     properties.diffusivity[pool=:slow, extracellular=true] = 0.5
-    properties.surface_density[pool=:membrane, extracellular=true] = 2.
+    properties.surface_density[pool=:membrane] = 2.
     properties.dwell_time = 1.
     simulation = mr.Simulation(
         [], geometry=mr.Spheres(radius=1.), properties=properties,
@@ -298,10 +298,10 @@ end
         @test immobile.status === :valid
 
         bound_pools = mr.GlobalProperties(free=Symbol[], bound=[:a, :b])
-        bound_pools.surface_density[pool=:a, extracellular=true] = 1.
-        bound_pools.surface_density[pool=:b, extracellular=true] = 1.
-        bound_pools.bound_exchange[pool=:a, target_pool=:b, extracellular=true] = rate
-        bound_pools.bound_exchange[pool=:b, target_pool=:a, extracellular=true] = rate
+        bound_pools.surface_density[pool=:a] = 1.
+        bound_pools.surface_density[pool=:b] = 1.
+        bound_pools.bound_exchange[pool=:a, target_pool=:b] = rate
+        bound_pools.bound_exchange[pool=:b, target_pool=:a] = rate
         bound_geometry = mr.fix(mr.Spheres(radius=1.), bound_pools)
         bound_simulation = mr.Simulation([], geometry=bound_geometry, timestep=duration, verbose=false)
         samples = mr.spin_sampling(bound_geometry, mr.BoundingBox(2.), 10.)
@@ -316,10 +316,10 @@ end
 
         source_surface_density, target_surface_density = 1., 4.
         unequal_bound_pools = mr.GlobalProperties(free=Symbol[], bound=[:a, :b])
-        unequal_bound_pools.surface_density[pool=:a, extracellular=true] = source_surface_density
-        unequal_bound_pools.surface_density[pool=:b, extracellular=true] = target_surface_density
-        unequal_bound_pools.bound_exchange[pool=:a, target_pool=:b, extracellular=true] = rate
-        unequal_bound_pools.bound_exchange[pool=:b, target_pool=:a, extracellular=true] = rate
+        unequal_bound_pools.surface_density[pool=:a] = source_surface_density
+        unequal_bound_pools.surface_density[pool=:b] = target_surface_density
+        unequal_bound_pools.bound_exchange[pool=:a, target_pool=:b] = rate
+        unequal_bound_pools.bound_exchange[pool=:b, target_pool=:a] = rate
         unequal_bound_geometry = mr.fix(mr.Spheres(radius=1.), unequal_bound_pools)
         unequal_bound_simulation = mr.Simulation(
             [], geometry=unequal_bound_geometry, timestep=duration, verbose=false,
@@ -360,15 +360,15 @@ end
         )
         pools.volume_density[pool=:free_a, extracellular=true] = 0.8
         pools.volume_density[pool=:free_b, extracellular=true] = 1.9
-        pools.surface_density[pool=:bound_a, extracellular=true] = 1.3
-        pools.surface_density[pool=:bound_b, extracellular=true] = 2.7
+        pools.surface_density[pool=:bound_a] = 1.3
+        pools.surface_density[pool=:bound_b] = 2.7
         pools.free_exchange[pool=:free_a, target_pool=:free_b, extracellular=true] = 0.4
         pools.free_exchange[pool=:free_b, target_pool=:free_a, extracellular=true] = 0.4
-        pools.bound_exchange[pool=:bound_a, target_pool=:bound_b, extracellular=true] = 0.3
-        pools.bound_exchange[pool=:bound_b, target_pool=:bound_a, extracellular=true] = 0.3
+        pools.bound_exchange[pool=:bound_a, target_pool=:bound_b] = 0.3
+        pools.bound_exchange[pool=:bound_b, target_pool=:bound_a] = 0.3
         for bound_name in (:bound_a, :bound_b), free_name in (:free_a, :free_b)
             pools.dwell_time[
-                pool=bound_name, target_pool=free_name, extracellular=true,
+                pool=bound_name, target_pool=free_name,
             ] = 0.6
         end
         simulation = mr.Simulation(

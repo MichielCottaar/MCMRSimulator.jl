@@ -175,6 +175,29 @@ volume_density(geometry, state, pool) =
         props.permeability[pool=:membrane] = 1.
     )
     @test_throws ArgumentError (
+        props.surface_density[pool=:membrane, extracellular=true] = 1.
+    )
+    @test_throws ArgumentError (
+        props.surface_density[pool=:membrane, extracellular=false]
+    )
+    @test_throws ArgumentError (
+        props.bound_exchange[
+            pool=:membrane, target_pool=:membrane, extracellular=true,
+        ] = 1.
+    )
+    @test_throws ArgumentError (
+        props.dwell_time[
+            pool=:membrane, target_pool=:water, extracellular=true,
+        ] = 1.
+    )
+    props.surface_density[pool=:membrane] = 0.8
+    @test all(==(0.8), props.surface_density[pool=:membrane])
+    @test_throws ArgumentError (
+        props.surface_density[pool=:membrane] = (
+            intracellular=0.2, extracellular=0.3,
+        )
+    )
+    @test_throws ArgumentError (
         props.R1[
             pool=:water, cell=:neuron, extracellular=true,
         ] = 1.
