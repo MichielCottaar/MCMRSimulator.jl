@@ -17,6 +17,7 @@ import ..MonteCarloMeasures: estimate_volume, estimate_surface, SurfaceEstimate
 import ..PhysicalGeometries: leaf_bounding_boxes
 import ..PhysicalGeometries: contains_mesh
 import ..PhysicalGeometries: simplify, rewrap, finalise!
+import ..PhysicalGeometries: all_property_indices
 import ..Groups: GeometryTuple
 import ..Groups: inside_indices_for_any_type, _append_type
 import ..Transformations: Shift
@@ -356,6 +357,20 @@ struct FixedLiminalGeometry{P <: PhysicalGeometry{3}, I} <: PhysicalGeometry{3}
         )
         fixed
     end
+end
+
+function all_property_indices(geometry::FixedLiminalGeometry; volumes_only=false)
+    if volumes_only
+        has_inside(typeof(geometry)) || return ()
+        has_single_inside(typeof(geometry)) && return ((),)
+    end
+    Iterators.flatten((
+        (
+            tuple(index, property_index...)
+            for property_index in all_property_indices(child; volumes_only)
+        )
+        for (index, child) in enumerate(geometry.geometries)
+    ))
 end
 
 function simplify(geometry::FixedLiminalGeometry, pass::Val)

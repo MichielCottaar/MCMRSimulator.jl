@@ -13,10 +13,19 @@ import ..PhysicalGeometries: filter_bounding_box_indices, geometry_from_indices
 import ..PhysicalGeometries: distance_to_surface
 import ..PhysicalGeometries: simplify, rewrap, rewrap_extracted_wrapper, has_equivalent_wrapper
 import ..PhysicalGeometries: child_geometry, finalise!
+import ..PhysicalGeometries: all_property_indices
 import ...Properties: GeometryProperties
 import ...InsideViews: has_other
 
 abstract type Transparent{N, P <: PhysicalGeometry{N}} <: PhysicalGeometry{N} end
+
+function all_property_indices(wrapper::Transparent; volumes_only=false)
+    if volumes_only
+        has_inside(typeof(wrapper)) || return ()
+        has_single_inside(typeof(wrapper)) && return ((),)
+    end
+    all_property_indices(wrapper.geometry; volumes_only)
+end
 
 contains_mesh(::Type{<:Transparent{N, P}}) where {N, P} = contains_mesh(P)
 contains_repeat(::Type{<:Transparent{N, P}}) where {N, P} = contains_repeat(P)

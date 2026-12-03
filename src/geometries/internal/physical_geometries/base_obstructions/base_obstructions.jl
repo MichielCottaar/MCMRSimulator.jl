@@ -3,6 +3,7 @@ module BaseObstructions
 import StaticArrays: SVector
 import ..PhysicalGeometries: PhysicalGeometry, IntersectionParams, child_type, find_intersection, get_intersection_params, has_inside, has_single_inside, inside_indices_eltype, intersection_type, bound_intersection_type, isinside_single
 import ..PhysicalGeometries: to_property_index
+import ..PhysicalGeometries: all_property_indices
 import ..PhysicalGeometries: leaf_bounding_boxes
 import ..PhysicalGeometries: simplify
 import ..PhysicalGeometries: child_geometry
@@ -21,6 +22,14 @@ import Distributions: Poisson
 import Random: rand
 
 abstract type BaseObstruction{N} <: PhysicalGeometry{N} end
+
+function all_property_indices(
+    geometry::BaseObstruction;
+    volumes_only=false,
+)
+    volumes_only && !has_inside(typeof(geometry)) && return ()
+    ((),)
+end
 
 contains_mesh(::Type{<:BaseObstruction}) = false
 contains_repeat(::Type{<:BaseObstruction}) = false

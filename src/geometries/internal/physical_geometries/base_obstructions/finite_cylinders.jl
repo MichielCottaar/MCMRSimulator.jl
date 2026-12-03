@@ -1,5 +1,6 @@
 import LinearAlgebra: cross, norm, normalize, ⋅
 import Random: randn
+import ..PhysicalGeometries: all_property_indices
 
 struct FiniteCylinder <: BaseObstruction{3}
     first::SVector{3, Float64}
@@ -11,6 +12,14 @@ struct FiniteCylinder <: BaseObstruction{3}
 end
 
 number_of_leaves(::FiniteCylinder) = 3
+
+function all_property_indices(
+    geometry::FiniteCylinder;
+    volumes_only=false,
+)
+    volumes_only && return ((),)
+    ((1,), (2,), (3,))
+end
 
 function FiniteCylinder(
     first::AbstractVector, second::AbstractVector,

@@ -9,7 +9,7 @@ import ....Properties: Property, accumulate_volume, is_volume_property, is_surfa
 import ..BoundingBoxes: BoundingBox
 import .InternalBoundingBoxes: InternalBoundingBox
 import .InternalBoundingBoxes
-import .PhysicalGeometries: PhysicalGeometry, find_intersection, find_intersection_requires_inside, get_intersection_params, random_surface_positions, volume_sampling, inside_sampling, inside_sampling_per_obstruction, projected_surface_area, normal_second_moment, tortuosity_tensor, inverse_mean_free_path, inside_indices, size_scale, geometry_mesh, distance_to_surface, to_property_index, to_inside_index, inside_indices_eltype, bound_intersection_type, contains_repeat, estimate_volume, estimate_surface, is_liminal
+import .PhysicalGeometries: PhysicalGeometry, find_intersection, find_intersection_requires_inside, get_intersection_params, random_surface_positions, volume_sampling, inside_sampling, inside_sampling_per_obstruction, projected_surface_area, normal_second_moment, tortuosity_tensor, inverse_mean_free_path, inside_indices, size_scale, geometry_mesh, distance_to_surface, to_property_index, to_inside_index, all_property_indices, inside_indices_eltype, bound_intersection_type, contains_repeat, estimate_volume, estimate_surface, is_liminal
 import .PhysicalGeometries.Groups: GeometryTuple, inside_indices_for_any_type
 import .PhysicalGeometries.Transparents: IgnoreOverlapping
 import .InsideViews: InsideView
@@ -23,6 +23,7 @@ import .RayGridIntersection: ray_grid_intersections
 export FixedGeometry, Intersection, flip, IsInside, collision_normal,
     inside_cache_type, IgnoreOverlapping, detect_intersection, random_surface_positions, volume_sampling, inside_sampling, inside_sampling_per_obstruction, projected_surface_area, inverse_mean_free_path, geometry_mesh, distance_to_surface,
     ray_grid_intersections,
+    all_property_indices,
     size_scale, SizeScaleOverride, max_timestep_sticking, max_permeability_non_inf,
     max_surface_relaxivity, min_dwell_time,
     bound_intersection_type,
@@ -52,6 +53,11 @@ struct FixedGeometry{G <: PhysicalGeometry{3}, V, S, O, M <: FixedMolecularPools
     free_parameter_tables::TF
     bound_parameter_tables::TB
 end
+
+FixedGeometry(geometry, volume, surface, susceptibility, molecular_pools) =
+    FixedGeometry(
+        geometry, volume, surface, susceptibility, molecular_pools, nothing, nothing,
+    )
 
 """
     all_geometry_ids(fixed_geometry, index::Tuple)

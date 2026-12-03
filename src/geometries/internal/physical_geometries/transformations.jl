@@ -17,6 +17,7 @@ import ..PhysicalGeometries: contains_mesh
 import ..PhysicalGeometries: contains_repeat
 import ..PhysicalGeometries: filter_bounding_box_indices, geometry_from_indices
 import ..PhysicalGeometries: simplify, rewrap, has_equivalent_wrapper, child_geometry, finalise!
+import ..PhysicalGeometries: all_property_indices
 import ..PhysicalGeometries: IntersectionParams, to_child_coordinates, from_child_coordinates, to_child_coordinates_normal
 import ...Properties: GeometryProperties
 
@@ -31,6 +32,17 @@ coordinate system. `from_child_coordinates` maps child coordinates to the
 parent coordinate system.
 """
 abstract type Transformation{N, M, P<:PhysicalGeometry{M}} <: PhysicalGeometry{N} end
+
+function all_property_indices(
+    transformation::Transformation;
+    volumes_only=false,
+)
+    if volumes_only
+        has_inside(typeof(transformation)) || return ()
+        has_single_inside(typeof(transformation)) && return ((),)
+    end
+    all_property_indices(transformation.geometry; volumes_only)
+end
 
 contains_mesh(::Type{<:Transformation{N, M, P}}) where {N, M, P} = contains_mesh(P)
 contains_repeat(::Type{<:Transformation{N, M, P}}) where {N, M, P} = contains_repeat(P)

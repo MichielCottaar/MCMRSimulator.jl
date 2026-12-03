@@ -23,6 +23,29 @@ end
 const Transparents = GI.PhysicalGeometries.Transparents
 const Transparent = GI.PhysicalGeometries.Transparent
 const InsideViews = GI.InsideViews
+
+@testset "all_property_indices follows physical geometry hierarchy" begin
+    sphere = BaseObstructions.Sphere(1.)
+    cylinder = BaseObstructions.FiniteCylinder(
+        [0., 0., 0.], [0., 0., 1.], 1.,
+    )
+    triangle = BaseObstructions.FullTriangle(
+        [0., 0., 0.], [1., 0., 0.], [0., 1., 0.],
+    )
+    wall = BaseObstructions.InfiniteWall()
+    geometry = GeometryTuple((sphere, triangle, cylinder))
+
+    @test collect(GI.all_property_indices(sphere)) == [()]
+    @test collect(GI.all_property_indices(sphere; volumes_only=true)) == [()]
+    @test collect(GI.all_property_indices(wall)) == [()]
+    @test collect(GI.all_property_indices(wall; volumes_only=true)) == Tuple[]
+    @test collect(GI.all_property_indices(cylinder)) == [(1,), (2,), (3,)]
+    @test collect(GI.all_property_indices(cylinder; volumes_only=true)) == [()]
+    @test collect(GI.all_property_indices(geometry)) ==
+          [(1,), (2,), (3, 1), (3, 2), (3, 3)]
+    @test collect(GI.all_property_indices(geometry; volumes_only=true)) ==
+          [(1,), (3,)]
+end
 const IgnoreOverlapping = Transparents.IgnoreOverlapping
 const SizeScaleOverride = GI.SizeScaleOverride
 const size_scale = GI.size_scale

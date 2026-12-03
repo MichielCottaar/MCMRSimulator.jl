@@ -16,12 +16,27 @@ import ..PhysicalGeometries: selection_overlaps
 import ..PhysicalGeometries: has_equivalent_wrapper
 import ..PhysicalGeometries: rewrap, rewrap_extracted_wrapper, child_geometry, finalise!
 import ..PhysicalGeometries: simplify
+import ..PhysicalGeometries: all_property_indices
 import ...Properties: GeometryProperties, GeometryLeafProperties, GeometryVectorProperties, GeometryTupleProperties
 import ...Properties: all_property_values
 import ...InsideViews: child_view
 import ....BoundingBoxes: BoundingBoxNotSupported
 
 abstract type GroupGeometry{N, P} <: PhysicalGeometry{N} end
+
+function all_property_indices(group::GroupGeometry; volumes_only=false)
+    if volumes_only
+        has_inside(typeof(group)) || return ()
+        has_single_inside(typeof(group)) && return ((),)
+    end
+    Iterators.flatten((
+        (
+            tuple(index, property_index...)
+            for property_index in all_property_indices(child; volumes_only)
+        )
+        for (index, child) in zip(indices(group), group_geometries(group))
+    ))
+end
 
 contains_mesh(::Type{<:GroupGeometry{N, P}}) where {N, P} = contains_mesh(P)
 contains_repeat(::Type{<:GroupGeometry{N, P}}) where {N, P} = contains_repeat(P)

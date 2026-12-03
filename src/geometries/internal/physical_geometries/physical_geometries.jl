@@ -647,6 +647,16 @@ function to_property_index(geometry::PhysicalGeometry, indices)
 end
 
 """
+    all_property_indices(geometry::PhysicalGeometry; volumes_only=false)
+
+Return a lazy iterator of property-index paths by traversing the physical geometry hierarchy.
+By default, traversal continues to individual base obstructions and descends to
+the surface leaves of finite cylinders. With `volumes_only=true`, traversal stops
+at objects with a single inside volume and omits objects without an inside volume.
+"""
+function all_property_indices end
+
+"""
     to_inside_index(geometry::PhysicalGeometry, indices)
 
 Convert a surface intersection path into an inside-region path, or return

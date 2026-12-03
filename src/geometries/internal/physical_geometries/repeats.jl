@@ -12,6 +12,7 @@ import ..PhysicalGeometries: leaf_bounding_boxes
 import ..PhysicalGeometries: has_equivalent_wrapper
 import ..PhysicalGeometries: rewrap
 import ..PhysicalGeometries: simplify
+import ..PhysicalGeometries: all_property_indices
 import ..PhysicalGeometries: finalise!
 import ..PhysicalGeometries: contains_repeat
 import ...Properties: GeometryProperties
@@ -39,6 +40,14 @@ struct Repeat{N, P<:PhysicalGeometry{N}} <: Groups.GroupGeometry{N, Shift{N, P}}
         )
         new{N, P}(geometry, repeats, normalized_bounding_box)
     end
+end
+
+function all_property_indices(repeat::Repeat; volumes_only=false)
+    if volumes_only
+        has_inside(typeof(repeat)) || return ()
+        has_single_inside(typeof(repeat)) && return ((),)
+    end
+    all_property_indices(repeat.geometry; volumes_only)
 end
 
 contains_repeat(::Type{<:Repeat}) = true
