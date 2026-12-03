@@ -674,9 +674,19 @@ intersection_type(::Type{<:FixedLiminalGeometry{P}}) where {P} =
         _merge_types(intersection_type(_shifted_child_type(child)) for child in _child_types(P)),
     )
 
-function bound_intersection_type(geometry::FixedLiminalGeometry, density::GeometryProperties)
+function bound_intersection_type(
+    geometry::FixedLiminalGeometry,
+    fixed_geometry,
+    pool,
+    property_index::Tuple,
+)
     _merge_types(
-        _prepend_liminal_index(bound_intersection_type(child, density.properties[index]))
+        _prepend_liminal_index(bound_intersection_type(
+            child,
+            fixed_geometry,
+            pool,
+            (property_index..., (index, zero(SVector{3, Float64}))),
+        ))
         for (index, child) in enumerate(geometry.geometries)
     )
 end

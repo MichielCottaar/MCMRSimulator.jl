@@ -84,12 +84,6 @@ inside_indices_eltype(::Type{<:Repeat{N, P}}) where {N, P} =
 intersection_type(::Type{<:Repeat{N, P}}) where {N, P} =
     Groups._prepend_type(SVector{N, Int}, intersection_type(child_type(Repeat{N, P})))
 
-bound_intersection_type(repeat::Repeat{N}, density) where {N} =
-    Groups._prepend_type(
-        SVector{N, Int},
-        bound_intersection_type(repeat.geometry, density),
-    )
-
 bound_intersection_type(
     repeat::Repeat{N}, fixed_geometry, pool, property_index::Tuple,
 ) where {N} = Groups._prepend_type(

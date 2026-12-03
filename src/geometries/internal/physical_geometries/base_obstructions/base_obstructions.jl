@@ -76,16 +76,16 @@ inside_indices_eltype(::Type{<:BaseObstruction}) = Tuple{}
 intersection_type(::Type{<:BaseObstruction}) = Tuple{}
 finalise!(::BaseObstruction) = nothing
 
-function bound_intersection_type(geometry::BaseObstruction, density)
-    value = first(get_value(density, (), nothing))
-    isnothing(value) || !iszero(value) ? Union{Tuple{}} : Union{}
-end
-
 function bound_intersection_type(
     ::BaseObstruction, fixed_geometry, pool, property_index::Tuple,
 )
     maximum(
-        surface_density(pool, fixed_geometry, property_index; inside)
+        surface_density(
+            pool,
+            fixed_geometry,
+            to_property_index(fixed_geometry.geometry, property_index);
+            inside,
+        )
         for inside in (false, true)
     ) > 0 ? Union{Tuple{}} : Union{}
 end

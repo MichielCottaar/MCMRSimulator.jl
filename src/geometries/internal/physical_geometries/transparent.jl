@@ -77,9 +77,6 @@ end
 child_type(::Type{<:Transparent{N, P}}) where {N, P} = P
 inside_indices_eltype(::Type{<:Transparent{N, P}}) where {N, P} = inside_indices_eltype(P)
 intersection_type(::Type{<:Transparent{N, P}}) where {N, P} = intersection_type(P)
-bound_intersection_type(wrapper::Transparent, density) =
-    bound_intersection_type(child_geometry(wrapper), density)
-
 bound_intersection_type(
     wrapper::Transparent, fixed_geometry, pool, property_index::Tuple,
 ) = bound_intersection_type(

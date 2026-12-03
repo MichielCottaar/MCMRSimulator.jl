@@ -274,19 +274,6 @@ inside_indices_eltype(::Type{<:GroupGeometry{N, P}}) where {N, P} =
 intersection_type(::Type{<:GroupGeometry{N, P}}) where {N, P} =
     _prepend_type(Int, intersection_type(P))
 
-function bound_intersection_type(geometry::GroupGeometry, density)
-    _merge_types(
-        (
-            _prepend_type(
-                Int,
-                bound_intersection_type(child, child_density),
-            )
-            for (index, child) in _indexed_children(geometry)
-            for child_density in (_density_child(density, index),)
-        )
-    )
-end
-
 function bound_intersection_type(
     geometry::GroupGeometry, fixed_geometry, pool, property_index::Tuple,
 )
@@ -481,18 +468,6 @@ inside_indices_eltype(::Type{<:GeometryTuple{N, P}}) where {N, P} =
 
 intersection_type(::Type{<:GeometryTuple{N, P}}) where {N, P} =
     _type_from_val(_intersection_type_tuple(P))
-
-function bound_intersection_type(geometry::GeometryTuple, density)
-    _merge_types(
-        (
-            _prepend_type(
-                Int,
-                bound_intersection_type(child, _density_child(density, index)),
-            )
-            for (index, child) in _indexed_children(geometry)
-        )
-    )
-end
 
 function bound_intersection_type(
     geometry::GeometryTuple, fixed_geometry, pool, property_index::Tuple,

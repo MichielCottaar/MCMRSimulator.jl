@@ -332,7 +332,7 @@ function intersection_type end
 intersection_type(::Type{Union{}}) = Union{}
 
 """
-    bound_intersection_type(geometry::PhysicalGeometry, density)
+    bound_intersection_type(geometry::PhysicalGeometry, fixed_geometry, pool, property_index)
 
 Return intersection index types for surfaces with nonzero binding density.
 """

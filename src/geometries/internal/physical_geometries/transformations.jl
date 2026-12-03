@@ -139,9 +139,6 @@ end
 child_type(::Type{<:Transformation{N, M, P}}) where {N, M, P} = P
 inside_indices_eltype(::Type{<:Transformation{N, M, P}}) where {N, M, P} = inside_indices_eltype(P)
 intersection_type(::Type{<:Transformation{N, M, P}}) where {N, M, P} = intersection_type(P)
-bound_intersection_type(transformation::Transformation, density) =
-    bound_intersection_type(transformation.geometry, density)
-
 bound_intersection_type(
     transformation::Transformation, fixed_geometry, pool, property_index::Tuple,
 ) = bound_intersection_type(
