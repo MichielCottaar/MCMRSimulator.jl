@@ -47,13 +47,13 @@ const Grid = GI.PhysicalGeometries.Grids.Grid
     ) == SVector(0., 0., 0.)
     @test mr.dwell_time_from_free(
         mr.FixedFreePool{1}(), fixed, inside, collision,
-    ) == SVector(3., 0., 0.)
+    ) == SVector(3., Inf, Inf)
     @test mr.dwell_time_from_bound(
         mr.FixedBoundPool{1}(), fixed, inside, collision,
-    ) == SVector(3., 0., 0.)
+    ) == SVector(3., Inf, Inf)
     @test mr.dwell_time_from_bound(
         mr.FixedBoundPool{2}(), fixed, inside, collision,
-    ) == SVector(0., 5., 0.)
+    ) == SVector(Inf, 5., Inf)
 end
 
 finalised_grid(geometry; kwargs...) = begin

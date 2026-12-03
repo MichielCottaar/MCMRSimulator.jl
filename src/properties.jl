@@ -217,12 +217,54 @@ function _ordered_labels(values, axis::Symbol; include_nothing=true)
     include_nothing ? (labels..., nothing) : Tuple(labels)
 end
 
+const _global_property_defaults = (
+    R1=0.,
+    R2=0.,
+    off_resonance=0.,
+    dwell_time=Inf,
+    free_exchange=0.,
+    bound_exchange=0.,
+    diffusivity=3.,
+    volume_density=1.,
+    surface_density=0.,
+    permeability=0.,
+    surface_relaxivity=0.,
+)
+
+function _initialize_global_property!(properties, name, value, context)
+    property_values = getfield(properties, :values)[name]
+    if context === :inside
+        isnothing(property_values.volume) && throw(ArgumentError(
+            "$name is not defined on volumes",
+        ))
+        _assign_selected!(property_values.volume, value)
+        _assign_selected!(getfield(properties, :extracellular)[name], value)
+    elseif context === :surface
+        isnothing(property_values.surface) && throw(ArgumentError(
+            "$name is not defined on surfaces",
+        ))
+        _assign_selected!(property_values.surface, value)
+    else
+        isnothing(property_values.volume) || _assign_selected!(
+            property_values.volume, value,
+        )
+        isnothing(property_values.surface) || _assign_selected!(
+            property_values.surface, value,
+        )
+        if !isnothing(property_values.volume)
+            _assign_selected!(getfield(properties, :extracellular)[name], value)
+        end
+    end
+    nothing
+end
+
 function GlobalProperties(;
     free=[:water],
     bound=[:membrane],
     cell=Symbol[],
     compartment=[:soma, :axon, :basal_dendrite, :apical_dendrite, :neurite, :process],
     max_layer=2,
+    kwargs...,
 )
     max_layer isa Integer && !(max_layer isa Bool) && max_layer >= 1 ||
         throw(ArgumentError(
@@ -248,21 +290,48 @@ function GlobalProperties(;
             continue
         end
         if name == :dwell_time
-            values[name] = GlobalPropertyValues(nothing, zeros(Float64, _property_shape(axes, name, :surface)))
+            values[name] = GlobalPropertyValues(
+                nothing,
+                fill(_global_property_defaults.dwell_time, _property_shape(axes, name, :surface)),
+            )
         else
             property = ALL_PROPERTIES[name]
             volume_values = is_volume_property(property) ?
-                zeros(Float64, _property_shape(axes, name, :volume)) : nothing
+                fill(
+                    getproperty(_global_property_defaults, name),
+                    _property_shape(axes, name, :volume),
+                ) : nothing
             surface_values = is_surface_property(property) ?
-                zeros(Float64, _property_shape(axes, name, :surface)) : nothing
+                fill(
+                    getproperty(_global_property_defaults, name),
+                    _property_shape(axes, name, :surface),
+                ) : nothing
             values[name] = GlobalPropertyValues(volume_values, surface_values)
         end
     end
     extracellular = Dict(
-        name => zeros(Float64, _extracellular_shape(axes, name))
+        name => fill(
+            getproperty(_global_property_defaults, name),
+            _extracellular_shape(axes, name),
+        )
         for name in field_names
     )
-    GlobalProperties(axes, values, extracellular)
+    properties = GlobalProperties(axes, values, extracellular)
+    for (key, value) in pairs(kwargs)
+        key_string = String(key)
+        name, context = if endswith(key_string, "_inside")
+            (Symbol(chop(key_string; tail=7)), :inside)
+        elseif endswith(key_string, "_surface")
+            (Symbol(chop(key_string; tail=8)), :surface)
+        else
+            (key, :both)
+        end
+        haskey(values, name) || throw(ArgumentError(
+            "unknown GlobalProperties keyword: $key",
+        ))
+        _initialize_global_property!(properties, name, value, context)
+    end
+    properties
 end
 
 const GlobalParameterLabel = Tuple{

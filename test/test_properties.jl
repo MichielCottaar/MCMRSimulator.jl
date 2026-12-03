@@ -39,9 +39,47 @@ volume_density(geometry, state, pool) =
     @test props.axes.layer == (1, 2, nothing)
     @test !hasproperty(props.axes, :inside)
     @test mr.GlobalProperties(max_layer=4).axes.layer == (1, 2, 3, 4, nothing)
+    @test props.diffusivity[
+        pool=:water, cell=:neuron, compartment=:axon, layer=1,
+    ] == 3.
+    @test props.volume_density[
+        pool=:water, cell=:neuron, compartment=:axon, layer=1,
+    ] == 1.
+    @test props.dwell_time[
+        pool=:membrane, target_pool=:water, cell=:neuron,
+        compartment=:axon, layer=1, inside=false,
+    ] == Inf
     @test_throws ArgumentError mr.GlobalProperties(max_layer=0)
     @test_throws ArgumentError mr.GlobalProperties(max_layer=1.5)
     @test_throws ArgumentError mr.GlobalProperties(max_layer=true)
+
+    configured = mr.GlobalProperties(
+        free=[:water], bound=[:membrane], cell=[:neuron],
+        compartment=[:axon], max_layer=1,
+        R1_inside=0.11, R1_surface=0.22,
+        diffusivity=4., volume_density=0.7, dwell_time=2.,
+    )
+    @test configured.R1[
+        pool=:water, cell=:neuron, compartment=:axon, layer=1,
+    ] == 0.11
+    @test all(==(0.11), configured.R1[pool=:water, extracellular=true])
+    @test configured.R1[
+        pool=:water, cell=:neuron, compartment=:axon, layer=1, inside=false,
+    ] == 0.22
+    @test configured.R1[
+        pool=:water, cell=:neuron, compartment=:axon, layer=1, inside=true,
+    ] == 0.22
+    @test configured.diffusivity[
+        pool=:water, cell=:neuron, compartment=:axon, layer=1,
+    ] == 4.
+    @test configured.volume_density[
+        pool=:water, cell=:neuron, compartment=:axon, layer=1,
+    ] == 0.7
+    @test configured.dwell_time[
+        pool=:membrane, target_pool=:water, cell=:neuron,
+        compartment=:axon, layer=1, inside=false,
+    ] == 2.
+    @test_throws ArgumentError mr.GlobalProperties(unknown_property=1.)
 
     props.R1[cell=:neuron, pool=:water] = 0.3
     @test props.R1[
@@ -79,9 +117,9 @@ volume_density(geometry, state, pool) =
         pool=:water, cell=nothing, compartment=nothing, layer=2,
     ] == 2.
     props.permeability[pool=:water, cell=:neuron] = 0.8
-    @test props.permeability[
+    @test all(==(0.8), props.permeability[
         pool=:water, cell=:neuron, compartment=:axon, layer=2,
-    ] == 0.8
+    ])
     @test_throws ArgumentError (
         props.permeability[inside=true, pool=:water, cell=:neuron] = 0.8
     )
@@ -233,7 +271,7 @@ volume_density(geometry, state, pool) =
     @test !occursin("R1.volume", surface_display)
     @test !occursin("R1", exchange_display)
 
-    @test_throws MethodError mr.GlobalProperties(inside=[false, true])
+    @test_throws ArgumentError mr.GlobalProperties(inside=[false, true])
     @test_throws ArgumentError mr.GlobalProperties(cell=[1])
     @test_throws ArgumentError mr.GlobalProperties(cell=[:neuron, :neuron])
     @test_throws ArgumentError mr.GlobalProperties(compartment=[:axon, "axon"])
