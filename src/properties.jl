@@ -109,20 +109,22 @@ for (name, accumulator, volume_property, free_pool, surface_property, bound_pool
 end
 
 """
-    gap_value(property, pool)
-    gap_value(property, N_free, N_bound)
+    gap_value(property, geometry)
 
-Returns the property value for gaps.
+Returns the property value for gaps, using the geometry's configured pool counts
+to size pool-indexed values.
 """
-gap_value(::Property, ::Val{Nf}, ::Val{Nb}) where {Nf, Nb} = 0.
-gap_value(::Property{:permeability}, ::Val{Nf}, ::Val{Nb}) where {Nf, Nb} = Inf
-gap_value(::Property{:dwell_time_from_free}, ::Val{Nf}, ::Val{Nb}) where {Nf, Nb} =
+function gap_value end
+
+_gap_value(::Property, ::Val{Nf}, ::Val{Nb}) where {Nf, Nb} = 0.
+_gap_value(::Property{:permeability}, ::Val{Nf}, ::Val{Nb}) where {Nf, Nb} = Inf
+_gap_value(::Property{:dwell_time_from_free}, ::Val{Nf}, ::Val{Nb}) where {Nf, Nb} =
     zero(SVector{Nb, Float64})
-gap_value(::Property{:dwell_time_from_bound}, ::Val{Nf}, ::Val{Nb}) where {Nf, Nb} =
+_gap_value(::Property{:dwell_time_from_bound}, ::Val{Nf}, ::Val{Nb}) where {Nf, Nb} =
     zero(SVector{Nf, Float64})
-gap_value(::Property{:free_exchange}, ::Val{Nf}, ::Val{Nb}) where {Nf, Nb} =
+_gap_value(::Property{:free_exchange}, ::Val{Nf}, ::Val{Nb}) where {Nf, Nb} =
     zero(SVector{Nf, Float64})
-gap_value(::Property{:bound_exchange}, ::Val{Nf}, ::Val{Nb}) where {Nf, Nb} =
+_gap_value(::Property{:bound_exchange}, ::Val{Nf}, ::Val{Nb}) where {Nf, Nb} =
     zero(SVector{Nb, Float64})
 
 const _global_label_axes = (:cell, :compartment)

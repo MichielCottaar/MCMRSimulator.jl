@@ -5,7 +5,7 @@ import LinearAlgebra: I, norm, ⋅
 import Bessels: besseli0x
 import ....Properties: FixedPool, FixedFreePool, FixedBoundPool
 import ....Properties: Property, accumulate_volume, is_volume_property, is_surface_property,
-    for_free_pool, for_bound_pool, gap_value, volume_density, diffusivity,
+    for_free_pool, for_bound_pool, gap_value, _gap_value, volume_density, diffusivity,
     permeability, surface_density, surface_relaxivity, dwell_time_from_free,
     dwell_time_from_bound
 import ..BoundingBoxes: BoundingBox
@@ -529,7 +529,7 @@ function (prop::Property{name})(
         is_surface_property(prop) || throw(ArgumentError(
             "Cannot retrieve volume property $name for a gap",
         ))
-        return gap_value(prop, pool)
+        return gap_value(prop, geometry)
     end
 
     base = getproperty(
@@ -554,6 +554,12 @@ function (prop::Property{name})(
         return surface_value
     end
     accumulator(after_volume, surface_value)
+end
+
+function gap_value(prop::Property, geometry::FixedGeometry)
+    free_count = _pool_count(geometry.free_parameter_tables)
+    bound_count = _pool_count(geometry.bound_parameter_tables)
+    _gap_value(prop, Val(free_count), Val(bound_count))
 end
 
 function (prop::Property)(
