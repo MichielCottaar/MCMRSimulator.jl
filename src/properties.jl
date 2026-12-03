@@ -550,7 +550,7 @@ function _build_global_parameter_tables(
         ]),
     )
     GlobalParameterTables(
-        SVector{length(pools)}(pools),
+        SVector{length(pools), Symbol}(Tuple(pools)),
         volume_table,
         volume_indices,
         GlobalParameterLabel[volume_keys...],
