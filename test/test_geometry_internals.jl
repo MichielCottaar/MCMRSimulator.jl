@@ -146,8 +146,8 @@ end
     properties = mr.GlobalProperties(
         free=[:free_a, :free_b], bound=[:bound_a, :bound_b],
     )
-    properties.volume_density[pool=:free_a, extracellular=true] = 0.5
-    properties.volume_density[pool=:free_b, extracellular=true] = 1.5
+    properties.volume_density[pool=:free_a] = 0.5
+    properties.volume_density[pool=:free_b] = 1.5
     properties.surface_density[pool=:bound_a] = 0.5
     properties.surface_density[pool=:bound_b] = 1.5
     multipool_geometry = mr.fix(mr.Spheres(radius=1.), properties)

@@ -13,15 +13,15 @@
             properties = mr.GlobalProperties(
                 free=[:short, :long], bound=Symbol[],
             )
-            properties.volume_density[pool=:short, extracellular=true] = short_density
-            properties.volume_density[pool=:long, extracellular=true] = long_density
-            properties.R2[pool=:short, extracellular=true] = short_R2
-            properties.R2[pool=:long, extracellular=true] = long_R2
+            properties.volume_density[pool=:short] = short_density
+            properties.volume_density[pool=:long] = long_density
+            properties.R2[pool=:short] = short_R2
+            properties.R2[pool=:long] = long_R2
             properties.free_exchange[
-                pool=:short, target_pool=:long, extracellular=true,
+                pool=:short, target_pool=:long,
             ] = exchange_rate
             properties.free_exchange[
-                pool=:long, target_pool=:short, extracellular=true,
+                pool=:long, target_pool=:short,
             ] = exchange_rate
             properties.diffusivity = 0.
             simulation = mr.Simulation(sequence; properties, timestep=0.1, verbose=false)
@@ -49,7 +49,7 @@
 
 @testset "Pool MRI values override simulation defaults" begin
         properties = mr.GlobalProperties(free=[:water], bound=Symbol[])
-        properties.R1[pool=:water, extracellular=true] = 0.3
+        properties.R1[pool=:water] = 0.3
         properties.diffusivity = 0.
         geometry = mr.Geometries.Fix.fix([], properties)
         simulation = mr.Simulation(
@@ -62,8 +62,8 @@ end
 
     @testset "Simulation accepts global pool properties" begin
     properties = mr.GlobalProperties(free=[:water, :slow], bound=[:membrane])
-    properties.diffusivity[pool=:water, extracellular=true] = 3.
-    properties.diffusivity[pool=:slow, extracellular=true] = 0.5
+    properties.diffusivity[pool=:water] = 3.
+    properties.diffusivity[pool=:slow] = 0.5
     properties.surface_density[pool=:membrane] = 2.
     properties.dwell_time = 1.
     simulation = mr.Simulation(
@@ -119,7 +119,7 @@ end
 
         function pool_mean_squared_displacement(global_diffusivity, pool_diffusivity, relative_diffusivity)
             properties = mr.GlobalProperties(free=[:water], bound=Symbol[])
-            properties.diffusivity[pool=:water, extracellular=true] =
+            properties.diffusivity[pool=:water] =
                 something(pool_diffusivity, global_diffusivity)
             fixed_geometry = mr.Geometries.Fix.fix(
                 mr.Spheres(radius=10., relative_diffusivity=relative_diffusivity), properties,
@@ -228,8 +228,8 @@ end
         nspins = 4000
         expected_fraction = (1 - exp(-2rate * duration)) / 2
         free_pools = mr.GlobalProperties(free=[:a, :b], bound=Symbol[])
-        free_pools.free_exchange[pool=:a, target_pool=:b, extracellular=true] = rate
-        free_pools.free_exchange[pool=:b, target_pool=:a, extracellular=true] = rate
+        free_pools.free_exchange[pool=:a, target_pool=:b] = rate
+        free_pools.free_exchange[pool=:b, target_pool=:a] = rate
         free_geometry = mr.fix([], free_pools)
         free_simulation = mr.Simulation([], geometry=free_geometry, timestep=duration, verbose=false)
         initial_free_pool = mr.FixedFreePool{1}()
@@ -248,10 +248,10 @@ end
         # the long-time population follows the specified density ratio.
         source_density, target_density = 1., 4.
         unequal_free_pools = mr.GlobalProperties(free=[:a, :b], bound=Symbol[])
-        unequal_free_pools.volume_density[pool=:a, extracellular=true] = source_density
-        unequal_free_pools.volume_density[pool=:b, extracellular=true] = target_density
-        unequal_free_pools.free_exchange[pool=:a, target_pool=:b, extracellular=true] = rate
-        unequal_free_pools.free_exchange[pool=:b, target_pool=:a, extracellular=true] = rate
+        unequal_free_pools.volume_density[pool=:a] = source_density
+        unequal_free_pools.volume_density[pool=:b] = target_density
+        unequal_free_pools.free_exchange[pool=:a, target_pool=:b] = rate
+        unequal_free_pools.free_exchange[pool=:b, target_pool=:a] = rate
         unequal_free_geometry = mr.fix([], unequal_free_pools)
         unequal_free_simulation = mr.Simulation(
             [], geometry=unequal_free_geometry, timestep=duration, verbose=false,
@@ -284,10 +284,10 @@ end
         @test found_exchange
 
         immobile_properties = mr.GlobalProperties(free=[:a, :b], bound=Symbol[])
-        immobile_properties.diffusivity[pool=:a, extracellular=true] = 0.
-        immobile_properties.diffusivity[pool=:b, extracellular=true] = 0.
-        immobile_properties.free_exchange[pool=:a, target_pool=:b, extracellular=true] = rate
-        immobile_properties.free_exchange[pool=:b, target_pool=:a, extracellular=true] = rate
+        immobile_properties.diffusivity[pool=:a] = 0.
+        immobile_properties.diffusivity[pool=:b] = 0.
+        immobile_properties.free_exchange[pool=:a, target_pool=:b] = rate
+        immobile_properties.free_exchange[pool=:b, target_pool=:a] = rate
         immobile_geometry = mr.fix([], immobile_properties)
         immobile_simulation = mr.Simulation([], geometry=immobile_geometry, timestep=duration, verbose=false)
         immobile = only(mr.Simulations._constrain_snapshot(mr.Snapshot([
@@ -358,12 +358,12 @@ end
         pools = mr.GlobalProperties(
             free=[:free_a, :free_b], bound=[:bound_a, :bound_b],
         )
-        pools.volume_density[pool=:free_a, extracellular=true] = 0.8
-        pools.volume_density[pool=:free_b, extracellular=true] = 1.9
+        pools.volume_density[pool=:free_a] = 0.8
+        pools.volume_density[pool=:free_b] = 1.9
         pools.surface_density[pool=:bound_a] = 1.3
         pools.surface_density[pool=:bound_b] = 2.7
-        pools.free_exchange[pool=:free_a, target_pool=:free_b, extracellular=true] = 0.4
-        pools.free_exchange[pool=:free_b, target_pool=:free_a, extracellular=true] = 0.4
+        pools.free_exchange[pool=:free_a, target_pool=:free_b] = 0.4
+        pools.free_exchange[pool=:free_b, target_pool=:free_a] = 0.4
         pools.bound_exchange[pool=:bound_a, target_pool=:bound_b] = 0.3
         pools.bound_exchange[pool=:bound_b, target_pool=:bound_a] = 0.3
         for bound_name in (:bound_a, :bound_b), free_name in (:free_a, :free_b)
