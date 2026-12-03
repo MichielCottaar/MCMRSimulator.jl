@@ -333,17 +333,6 @@ position(s :: Spin) = s.position
 
 const UserGeometry = Union{ObstructionGroup, IndexedObstruction, LiminalGeometry, AbstractVector, Tuple}
 
-function _pool_for_spin(spin::Spin, geometry::FixedGeometry)
-    !isnothing(spin.pool) && return spin.pool
-    pools = geometry.molecular_pools
-    if stuck(spin)
-        isempty(pools.bound) && throw(ArgumentError("A bound pool is required for a stuck spin"))
-        return first(pools.bound)
-    end
-    isempty(pools.free) && throw(ArgumentError("A free pool is required for a moving spin"))
-    first(pools.free)
-end
-
 _is_user_geometry(::Union{ObstructionGroup, IndexedObstruction, LiminalGeometry}) = true
 _is_user_geometry(geometry::AbstractArray) = all(_is_user_geometry, geometry)
 _is_user_geometry(geometry::Tuple) = all(_is_user_geometry, geometry)
@@ -456,7 +445,9 @@ function spin_sampling(geometry::FixedGeometry, bounding_box::BoundingBox, volum
     orientations = static_vector_type(0){SpinOrientation}()
     spins = S[]
 
-    for pool in geometry.molecular_pools.free
+    Nf = length(geometry.free_parameter_tables.pool_names)
+    for I in 1:Nf
+        pool = FixedFreePool{I}()
         volume_positions, volume_indices = volume_sampling(
             geometry, pool, bounding_box, volume_density,
         )
@@ -467,7 +458,9 @@ function spin_sampling(geometry::FixedGeometry, bounding_box::BoundingBox, volum
         ))
     end
 
-    for pool in geometry.molecular_pools.bound
+    Nb = length(geometry.bound_parameter_tables.pool_names)
+    for I in 1:Nb
+        pool = FixedBoundPool{I}()
         surface_positions, intersections = random_surface_positions(
             geometry, pool, bounding_box, volume_density,
         )
@@ -540,7 +533,9 @@ Base.show(io::IO, snap::Snapshot{N}) where {N} = print(io, "Snapshot($(length(sn
 
 function random_surface_spins(geometry::FixedGeometry, bounding_box::BoundingBox, volume_density::Number; nsequences=1, kwargs...)
     spins = Spin{nsequences}[]
-    for pool in geometry.molecular_pools.bound
+    Nb = length(geometry.bound_parameter_tables.pool_names)
+    for I in 1:Nb
+        pool = FixedBoundPool{I}()
         positions, intersections = random_surface_positions(
             geometry, pool, bounding_box, volume_density,
         )
