@@ -258,13 +258,15 @@ const GlobalParameterLabel = Tuple{
     GlobalParameterTables
 
 Pool-ordered, deduplicated parameter vectors built from the label combinations
-used by a geometry for one pool family. `surface_indices[key]` stores the
+used by a geometry for one pool family. `pool_names` stores the names on that
+family's pool axis in index order. `surface_indices[key]` stores the
 outside/inside table indices for `(cell, compartment, layer)`;
 `volume_indices[key]` stores the volume table index.
 
 Volume table indices are sorted, so that if a spin is inside multiple volumes, it should select the first one.
 """
 struct GlobalParameterTables{Np, V, S}
+    pool_names::SVector{Np, Symbol}
     volume::Vector{SVector{Np, V}}
     volume_indices::Dict{GlobalParameterLabel, Int}
     volume_labels::Vector{GlobalParameterLabel}
@@ -548,6 +550,7 @@ function _build_global_parameter_tables(
         ]),
     )
     GlobalParameterTables(
+        SVector{length(pools)}(pools),
         volume_table,
         volume_indices,
         GlobalParameterLabel[volume_keys...],

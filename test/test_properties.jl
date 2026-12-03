@@ -244,6 +244,8 @@ end
         [(:neuron, :axon, 1), (:neuron, :soma, 1)],
         [(:neuron, :axon, 1), (:neuron, :soma, 1)],
     )
+    @test tables.free.pool_names == (:water, :csf)
+    @test tables.bound.pool_names == (:membrane,)
     axon_volume_index = tables.free.volume_indices[(:neuron, :axon, 1)]
     soma_volume_index = tables.free.volume_indices[(:neuron, :soma, 1)]
     @test axon_volume_index != soma_volume_index
