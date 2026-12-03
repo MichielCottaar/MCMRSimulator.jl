@@ -116,13 +116,6 @@ function _all_volume_densities_one(geometry::FixedGeometry, pool::FixedFreePool)
         all(parameters -> isone(parameters[pool_index].volume_density), tables.volume)
 end
 
-function _require_sampling_pool(pool, configured_pools, family::Symbol)
-    pool in configured_pools || throw(ArgumentError(
-        "sampling pool $(pool.name) is not configured as a $family pool for this geometry",
-    ))
-    pool
-end
-
 is_liminal(geometry::FixedGeometry) = is_liminal(typeof(geometry.geometry))
 
 inverse_mean_free_path(geometry::FixedGeometry, direction::SVector{3, Float64}) =
@@ -135,7 +128,6 @@ function volume_sampling(
     sample_density::Number,
     ; no_deproject=false,
 )
-    _require_sampling_pool(pool, fixed_geometry.molecular_pools.free, :free)
     pool_density = _maximum_volume_density(fixed_geometry, pool)
     density_indices = all_property_indices(
         fixed_geometry.geometry; volumes_only=true,
@@ -185,7 +177,6 @@ volume_sampling(::FixedGeometry, ::BoundingBox, ::Number; kwargs...) =
     throw(ArgumentError("volume_sampling requires an explicit free pool"))
 
 function inside_sampling(geometry::FixedGeometry, pool::FixedFreePool, density::Number; kwargs...)
-    _require_sampling_pool(pool, geometry.molecular_pools.free, :free)
     density_at_inside = inside -> volume_density(pool, geometry, IsInside(inside))
     pool_density = _maximum_volume_density(geometry, pool)
     density_indices = all_property_indices(geometry.geometry; volumes_only=true)
@@ -615,7 +606,6 @@ function random_surface_positions(
     include_gap=false,
     kwargs...,
 )
-    _require_sampling_pool(pool, fixed_geometry.molecular_pools.bound, :bound)
     all_positions, all_indices = random_surface_positions(
         fixed_geometry.geometry,
         Properties.select_pool_tree(fixed_geometry.surface.surface_density, pool),
