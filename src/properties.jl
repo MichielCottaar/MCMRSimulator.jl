@@ -133,6 +133,15 @@ const _global_exchange_pool_families = (
     dwell_time=(:bound, :free),
 )
 
+"""Common parent to identify individual pools in a way transparent to the Julia compiler; `I` is the pool index."""
+abstract type FixedPool{I} end
+
+"""Immutable free-pool data whose local index is encoded in its type."""
+struct FixedFreePool{I} <: FixedPool{I} end
+
+"""Immutable bound-pool data whose local index is encoded in its type."""
+struct FixedBoundPool{I} <: FixedPool{I} end
+
 
 """
     GlobalProperties(; free=[:water], bound=[:membrane],

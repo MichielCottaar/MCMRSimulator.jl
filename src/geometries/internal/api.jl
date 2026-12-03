@@ -3,7 +3,7 @@
 import StaticArrays: SVector, SMatrix
 import LinearAlgebra: I, norm, ⋅
 import Bessels: besseli0x
-import ....MolecularPoolsConfig: FixedPool, FixedFreePool, FixedBoundPool
+import ....Properties: FixedPool, FixedFreePool, FixedBoundPool
 import ....Properties: Property, accumulate_volume, is_volume_property, is_surface_property,
     for_free_pool, for_bound_pool, gap_value, volume_density, diffusivity,
     permeability, surface_density, surface_relaxivity, dwell_time_from_free,

@@ -31,7 +31,8 @@ import ..Geometries.Internal:
 import ..Geometries.User: LiminalGeometry
 import ..Geometries.User.Obstructions: ObstructionGroup, IndexedObstruction
 import ..Methods: get_time, norm_angle
-import ..MolecularPoolsConfig: FixedPool, FixedFreePool, FixedBoundPool, pool_state_type
+import ..MolecularPoolsConfig: pool_state_type
+import ..Properties: FixedPool, FixedFreePool, FixedBoundPool
 
 const MAX_EMPTY_SPIN_SAMPLING_ATTEMPTS = 100
 import ..Geometries: fix, fix_susceptibility

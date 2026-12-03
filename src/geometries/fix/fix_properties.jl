@@ -4,8 +4,7 @@ import ...User.Obstructions: Walls, Cylinders, Spheres, FiniteCylinders, Annuli,
 import ...User.Obstructions.ObstructionGroups: geometry_id
 import ...User.SplitMesh: components
 import ...Internal.Properties: GeometryProperties, GeometryLeafProperties, GeometryVectorProperties, GeometryTupleProperties, GeometryPoolProperties, geometry_id_properties, select_pool_tree, unset_property
-import ....MolecularPoolsConfig: FixedFreePool, FixedBoundPool
-import ....Properties: GlobalParameterTables
+import ....Properties: FixedFreePool, FixedBoundPool, GlobalParameterTables
 import ...User.Obstructions.Fields: value_for_pool
 import StaticArrays: SVector
 

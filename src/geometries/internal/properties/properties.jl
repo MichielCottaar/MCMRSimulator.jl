@@ -1,7 +1,7 @@
 """MRI-property storage and lookup for physical geometries."""
 module Properties
 
-import ....MolecularPoolsConfig: FixedPool, FixedFreePool, FixedBoundPool
+import ....Properties: FixedPool, FixedFreePool, FixedBoundPool
 
 export select_pool_tree
 
@@ -119,7 +119,6 @@ function _pool_property_index(::GeometryPoolProperties{S, P, F}, ::FixedFreePool
     F === :bound && throw(ArgumentError("free pool used with bound-only geometry properties"))
     I
 end
-
 function _pool_property_index(properties::GeometryPoolProperties{S, P, F, NF}, ::FixedBoundPool{I}) where {S, P, F, NF, I}
     F === :free && throw(ArgumentError("bound pool used with free-only geometry properties"))
     F === :both ? NF + I : I

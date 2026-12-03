@@ -19,7 +19,7 @@ import ..Properties: diffusivity, volume_density, surface_density,
     free_exchange, bound_exchange
 import ..Subsets: Subset, get_subset
 import ..Reflections: Reflection, possible_reflection_types, previous_hit, direction
-import ..MolecularPoolsConfig: FixedPool, FixedFreePool, FixedBoundPool
+import ..Properties: FixedPool, FixedFreePool, FixedBoundPool
 import ..Geometries.Internal: Intersection, detect_intersection, permeability_probability,
     FixedGeometry, to_inside_index, is_liminal, tortuosity_transform, IsInside,
     stick_rate_coefficient

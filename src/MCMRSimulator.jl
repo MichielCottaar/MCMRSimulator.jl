@@ -105,8 +105,8 @@ export Property, R1, R2, off_resonance, diffusivity, volume_density,
     surface_density, dwell_time_from_free, dwell_time_from_bound, free_exchange, bound_exchange,
     permeability, surface_relaxivity, GlobalProperties
 
-import .MolecularPoolsConfig: FreePool, BoundPool, MolecularPools, FixedPool, FixedFreePool,
-    FixedBoundPool, FixedMolecularPools
+import .MolecularPoolsConfig: FreePool, BoundPool, MolecularPools, FixedMolecularPools
+import .Properties: FixedPool, FixedFreePool, FixedBoundPool
 export FreePool, BoundPool, MolecularPools
 @compat public FixedPool, FixedFreePool, FixedBoundPool, FixedMolecularPools
 

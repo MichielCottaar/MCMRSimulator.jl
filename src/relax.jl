@@ -13,7 +13,7 @@ import ..Reflections: previous_hit
 import ..SequenceParts: MultSequencePart, SequencePart, NoPulsePart, EmptyPart, ConstantPart, LinearPart, PulsePart, ConstantPulse
 import ..Simulations: Simulation, susceptibility_off_resonance
 import ..Properties: R1, R2, off_resonance
-import ..MolecularPoolsConfig: FixedPool, FixedBoundPool
+import ..Properties: FixedPool, FixedBoundPool
 
 
 const NewPosType = Union{SVector{3, Float64}, Nothing, Bool}
