@@ -155,7 +155,7 @@ properties. `free` and `bound` name the available pools in each family.
 and always sorts last. The `layer` axis contains `1:max_layer`, followed by
 `nothing`; layer 1 is the innermost layer. Surface properties have an
 `inside::Bool` axis fixed to `false` and `true`; it is not configurable and
-does not appear on volume properties. `surface_density` is defined per side.
+does not appear on volume properties.
 Exchange properties have `pool` and `target_pool` axes
 whose families depend on the exchange parameter.
 
