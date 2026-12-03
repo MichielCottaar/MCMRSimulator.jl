@@ -78,10 +78,19 @@ volume_density(geometry, state, pool) =
     @test props.diffusivity[
         pool=:water, cell=nothing, compartment=nothing, layer=2,
     ] == 2.
-    props.permeability[inside=true, pool=:water, cell=:neuron] = 0.8
+    props.permeability[pool=:water, cell=:neuron] = 0.8
     @test props.permeability[
-        pool=:water, cell=:neuron, compartment=:axon, layer=2, inside=true,
+        pool=:water, cell=:neuron, compartment=:axon, layer=2,
     ] == 0.8
+    @test_throws ArgumentError (
+        props.permeability[inside=true, pool=:water, cell=:neuron] = 0.8
+    )
+    @test props.permeability[
+        pool=:water, cell=:neuron, compartment=:axon, layer=2, inside=false,
+    ] == 0.8
+    @test_throws ArgumentError (
+        props[inside=false] = (permeability=0.8,)
+    )
     @test_throws ArgumentError (props.diffusivity[inside=true] = 1.)
     props.R2[pool=:water] += 0.2
     @test props.R2[pool=:water].extracellular ≈ 0.3
@@ -410,11 +419,8 @@ end
         inside=true,
     ] = 0.7
     properties.permeability[
-        pool=:water, cell=:cell, compartment=:compartment, inside=false,
+        pool=:water, cell=:cell, compartment=:compartment,
     ] = 0.6
-    properties.permeability[
-        pool=:water, cell=:cell, compartment=:compartment, inside=true,
-    ] = 0.7
     properties.surface_density[
         pool=:membrane, cell=:cell, compartment=:compartment, inside=false,
     ] = 2.
@@ -437,7 +443,7 @@ end
     @test mr.R1(free_pool, fixed, outside) == 0.2
     property_index = first(internal.all_property_indices(fixed.geometry))
     @test mr.permeability(free_pool, fixed, property_index; inside=false) == 0.6
-    @test mr.permeability(free_pool, fixed, property_index; inside=true) == 0.7
+    @test mr.permeability(free_pool, fixed, property_index; inside=true) == 0.6
     @test mr.surface_density(
         bound_pool, fixed, property_index; inside=false,
     ) == 2.

@@ -154,8 +154,8 @@ properties. `free` and `bound` name the available pools in each family.
 `cell` and `compartment` are ordered label axes; `nothing` is appended to each
 and always sorts last. The `layer` axis contains `1:max_layer`, followed by
 `nothing`; layer 1 is the innermost layer. Surface properties have an
-`inside::Bool` axis fixed to `false` and `true`; it is not configurable and
-does not appear on volume properties.
+`inside::Bool` axis fixed to `false` and `true`, except for permeability
+which has to be identical on both sides.
 Exchange properties have `pool` and `target_pool` axes
 whose families depend on the exchange parameter.
 
@@ -847,6 +847,10 @@ end
 function _set_property_selection!(property::GlobalProperty, value, selectors::NamedTuple)
     selectors = _merge_selectors(property.selectors, selectors)
     _validate_extracellular_selector(property.name, selectors)
+    property.name === :permeability && hasproperty(selectors, :inside) &&
+        throw(ArgumentError(
+            "permeability cannot be updated for only one surface side",
+        ))
     value isa NamedTuple && !_has_volume_context(property.name) &&
         throw(ArgumentError(
             "paired intracellular/extracellular values are not valid for " *
@@ -928,6 +932,10 @@ end
 function _add_property_selection!(property::GlobalProperty, value, selectors::NamedTuple)
     selectors = _merge_selectors(property.selectors, selectors)
     _validate_extracellular_selector(property.name, selectors)
+    property.name === :permeability && hasproperty(selectors, :inside) &&
+        throw(ArgumentError(
+            "permeability cannot be updated for only one surface side",
+        ))
     value isa NamedTuple && !_has_volume_context(property.name) &&
         throw(ArgumentError(
             "paired intracellular/extracellular increments are not valid for " *
