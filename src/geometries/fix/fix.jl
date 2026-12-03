@@ -45,8 +45,10 @@ function _fixed_pools(
 )
     fix_pools(
         pools;
-        diffusivity, R1, R2, off_resonance, dwell_time,
-        surface_relaxivity, permeability,
+        diffusivity, R1, R2, off_resonance,
+        dwell_time=isnothing(dwell_time) ? 0. : dwell_time,
+        surface_relaxivity=isnothing(surface_relaxivity) ? 0. : surface_relaxivity,
+        permeability=isnothing(permeability) ? 0. : permeability,
         surface_density=isnothing(surface_density) ? 0. : surface_density,
     )
 end
@@ -58,9 +60,9 @@ function fix(
     R1=0.,
     R2=0.,
     off_resonance=0.,
-    permeability=0.,
-    dwell_time=0.,
-    surface_relaxivity=0.,
+    permeability=nothing,
+    dwell_time=nothing,
+    surface_relaxivity=nothing,
     surface_density=nothing,
     debug=false,
     global_parameter_tables=nothing,
@@ -72,7 +74,9 @@ function fix(
     isnothing(global_parameter_tables) || throw(ArgumentError(
         "cannot add global parameter tables to an already fixed geometry; pass the original geometry",
     ))
-    (permeability == 0. && dwell_time == 0. && surface_relaxivity == 0. &&
+    ((isnothing(permeability) || permeability == 0.) &&
+     (isnothing(dwell_time) || dwell_time == 0.) &&
+     (isnothing(surface_relaxivity) || surface_relaxivity == 0.) &&
      (isnothing(surface_density) || surface_density == 0.)) ||
         throw(ArgumentError("cannot apply fix keywords to an already fixed geometry"))
     geometry
@@ -158,9 +162,9 @@ function fix(
     R1=0.,
     R2=0.,
     off_resonance=0.,
-    permeability=0.,
-    dwell_time=0.,
-    surface_relaxivity=0.,
+    permeability=nothing,
+    dwell_time=nothing,
+    surface_relaxivity=nothing,
     surface_density=nothing,
     debug=false,
     global_parameter_tables=nothing,
@@ -199,10 +203,6 @@ function fix(
         group,
         molecular_pools;
         geometry_ids=source_geometry_ids,
-        permeability,
-        dwell_time,
-        surface_relaxivity,
-        surface_density,
         global_parameter_tables,
     )
     susceptibility = fix_susceptibility(group)
@@ -235,9 +235,9 @@ function fix(
     R1=0.,
     R2=0.,
     off_resonance=0.,
-    permeability=0.,
-    dwell_time=0.,
-    surface_relaxivity=0.,
+    permeability=nothing,
+    dwell_time=nothing,
+    surface_relaxivity=nothing,
     surface_density=nothing,
     debug=false,
     global_parameter_tables=nothing,
@@ -250,7 +250,7 @@ function fix(
     debug isa Bool || throw(ArgumentError("debug must be a Bool"))
     if isempty(geometries)
         volume = _zero_volume(molecular_pools)
-        surface = _zero_surface(molecular_pools; permeability, dwell_time, surface_relaxivity, surface_density)
+        surface = _zero_surface(molecular_pools)
         surface = merge(surface, (geometry_id=geometry_id_properties(Tuple{UInt, Int}[]),))
         if !isnothing(global_parameter_tables)
             empty_int_tree = GeometryVectorProperties{Int,GeometryLeafProperties{Int}}(
