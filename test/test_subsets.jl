@@ -32,7 +32,7 @@ end
     @test [typeof(spin.pool) for spin in mr.get_subset(snapshot, simulation; pool="solute")] ==
         [typeof(mr.FixedFreePool{2}())]
     @test [typeof(spin.pool) for spin in mr.get_subset(
-        snapshot, simulation; pool=mr.BoundPool(:membrane),
+        snapshot, simulation; pool=:membrane,
     )] == [typeof(mr.FixedBoundPool{1}())]
     @test_throws ArgumentError mr.Subset(bound=true, pool=:water)
     @test_throws ArgumentError mr.get_subset(snapshot, simulation; pool=:unknown)

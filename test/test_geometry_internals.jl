@@ -100,7 +100,7 @@ const rewrap = GI.PhysicalGeometries.rewrap
 const simplify = GI.PhysicalGeometries.simplify
 const bound_intersection_type = GI.PhysicalGeometries.bound_intersection_type
 const Properties = GI.Properties
-const property_test_pool = mr.MolecularPoolsConfig.fix_pools(mr.MolecularPools()).free[1]
+const property_test_pool = mr.FixedFreePool{1}()
 const Plot = mr.Plot
 
 @testset "public bounding boxes" begin
@@ -128,7 +128,7 @@ end
     fixed_sphere = mr.Geometries.fix(mr.Spheres(radius=1., surface_density=1.))
     bounding_box = mr.BoundingBox(4.)
     positions, inside = GI.volume_sampling(
-        fixed_sphere, first(fixed_sphere.molecular_pools.free), bounding_box, 1.,
+        fixed_sphere, mr.FixedFreePool{1}(), bounding_box, 1.,
     )
     @test length(positions) == length(inside)
     @test all(indices isa Vector for indices in inside)
@@ -143,16 +143,21 @@ end
     @test length(snapshot) == 10
     @test all(mr.longitudinal(snapshot) .== 5.0)
 
-    pools = mr.MolecularPools(
-        free=[mr.FreePool(:free_a; volume_density=0.5), mr.FreePool(:free_b; volume_density=1.5)],
-        bound=[mr.BoundPool(:bound_a; surface_density=0.5), mr.BoundPool(:bound_b; surface_density=1.5)],
+    properties = mr.GlobalProperties(
+        free=[:free_a, :free_b], bound=[:bound_a, :bound_b],
     )
-    multipool_geometry = mr.fix(mr.Spheres(radius=1.), pools)
+    properties.volume_density[pool=:free_a, extracellular=true] = 0.5
+    properties.volume_density[pool=:free_b, extracellular=true] = 1.5
+    properties.surface_density[pool=:bound_a, extracellular=true] = 0.5
+    properties.surface_density[pool=:bound_b, extracellular=true] = 1.5
+    multipool_geometry = mr.fix(mr.Spheres(radius=1.), properties)
     multipool_samples = mr.spin_sampling(multipool_geometry, bounding_box, 5.)
     free_samples = filter(sample -> isnothing(sample.reflection), multipool_samples)
     bound_samples = filter(sample -> !isnothing(sample.reflection), multipool_samples)
-    @test Set(sample.pool.name for sample in free_samples) == Set((:free_a, :free_b))
-    @test Set(sample.pool.name for sample in bound_samples) == Set((:bound_a, :bound_b))
+    @test Set(typeof(sample.pool) for sample in free_samples) ==
+        Set((mr.FixedFreePool{1}, mr.FixedFreePool{2}))
+    @test Set(typeof(sample.pool) for sample in bound_samples) ==
+        Set((mr.FixedBoundPool{1}, mr.FixedBoundPool{2}))
 end
 
 @testset "intersection grids" begin
@@ -1715,26 +1720,38 @@ end
     @test GI.max_timestep_sticking(local_pool, 0.1) ≈
         0.1 / local_coefficient^2
 
-    pools_with_competing_bound = mr.MolecularPools(
-        free=[mr.FreePool(:free)],
-        bound=[
-            mr.BoundPool(:bound_a; surface_density=1.),
-            mr.BoundPool(:bound_b; surface_density=1.),
-        ],
-        dwell_time=reshape([2., 4.], 1, 2),
+    properties_with_competing_bound = mr.GlobalProperties(
+        free=[:free], bound=[:bound_a, :bound_b],
     )
-    competing_bound = mr.fix(mr.Spheres(radius=1.), pools_with_competing_bound; diffusivity=1.)
+    properties_with_competing_bound.surface_density[pool=:bound_a, extracellular=true] = 1.
+    properties_with_competing_bound.surface_density[pool=:bound_b, extracellular=true] = 1.
+    properties_with_competing_bound.dwell_time[
+        pool=:bound_a, target_pool=:free, extracellular=true,
+    ] = 2.
+    properties_with_competing_bound.dwell_time[
+        pool=:bound_b, target_pool=:free, extracellular=true,
+    ] = 4.
+    competing_bound = mr.fix(
+        mr.Spheres(radius=1.), properties_with_competing_bound; diffusivity=1.,
+    )
     total_sticking_coefficient = sqrt(π) / 2 + sqrt(π) / 4
     @test GI.max_timestep_sticking(competing_bound, 0.1) ≈
         0.1 / total_sticking_coefficient^2
     @test GI.min_dwell_time(competing_bound) == 2.
 
-    pools_with_competing_free = mr.MolecularPools(
-        free=[mr.FreePool(:free_a), mr.FreePool(:free_b)],
-        bound=[mr.BoundPool(:bound; surface_density=1.)],
-        dwell_time=reshape([2., Inf], 2, 1),
+    properties_with_competing_free = mr.GlobalProperties(
+        free=[:free_a, :free_b], bound=[:bound],
     )
-    competing_free = mr.fix(mr.Spheres(radius=1.), pools_with_competing_free; diffusivity=1.)
+    properties_with_competing_free.surface_density[pool=:bound, extracellular=true] = 1.
+    properties_with_competing_free.dwell_time[
+        pool=:bound, target_pool=:free_a, extracellular=true,
+    ] = 2.
+    properties_with_competing_free.dwell_time[
+        pool=:bound, target_pool=:free_b, extracellular=true,
+    ] = Inf
+    competing_free = mr.fix(
+        mr.Spheres(radius=1.), properties_with_competing_free; diffusivity=1.,
+    )
     @test GI.max_timestep_sticking(competing_free, 0.1) ≈
         0.1 / (sqrt(π) / 2)^2
     @test GI.min_dwell_time(competing_free) == 2.
@@ -1785,8 +1802,8 @@ end
         false,
         false,
     )
-    free_property_pool = first(property_geometry.molecular_pools.free)
-    bound_property_pool = first(property_geometry.molecular_pools.bound)
+    free_property_pool = mr.FixedFreePool{1}()
+    bound_property_pool = mr.FixedBoundPool{1}()
     property_inside = GI.IsInside(SVector{1, Tuple{Int}}(((2,),)))
     @test mr.permeability(
         free_property_pool, property_geometry, property_inside, property_intersection,
@@ -1838,8 +1855,8 @@ end
         false,
         false,
     )
-    free_mri_pool = first(mri_geometry.molecular_pools.free)
-    bound_mri_pool = first(mri_geometry.molecular_pools.bound)
+    free_mri_pool = mr.FixedFreePool{1}()
+    bound_mri_pool = mr.FixedBoundPool{1}()
     @test mr.R1(free_mri_pool, mri_geometry, inside_second) == 2.0
     @test mr.R2(free_mri_pool, mri_geometry, inside_second) == 4.0
     @test mr.off_resonance(free_mri_pool, mri_geometry, inside_second) == 6.0
@@ -1857,7 +1874,7 @@ end
         off_resonance_inside=5.0,
     ))
     inside_both = GI.IsInside(SVector{2, Tuple{Int}}((1,), (2,)))
-    scalar_free_pool = first(scalar_mri_geometry.molecular_pools.free)
+    scalar_free_pool = mr.FixedFreePool{1}()
     @test mr.R1(scalar_free_pool, scalar_mri_geometry, inside_both) == 3.0
     @test mr.R2(scalar_free_pool, scalar_mri_geometry, inside_both) == 4.0
     @test mr.off_resonance(scalar_free_pool, scalar_mri_geometry, inside_both) == 5.0
@@ -2384,7 +2401,7 @@ end
         template = mr.fix(cylinder_geometry)
         fixed_cylinder = GI.FixedGeometry(
             cylinder, template.volume, template.surface, template.susceptibility,
-            template.molecular_pools,
+            template.free_parameter_tables, template.bound_parameter_tables,
         )
         side_detection = GI.detect_intersection(
             fixed_cylinder, SVector(0., 0., 1.), SVector(2., 0., 1.),
@@ -2532,7 +2549,7 @@ end
             ))
             Random.seed!(3456)
             overlap_positions, overlap_indices = GI.inside_sampling(
-                overlapping_spheres, first(overlapping_spheres.molecular_pools.free), 1500.,
+                overlapping_spheres, mr.FixedFreePool{1}(), 1500.,
             )
             union_volume = 9π / 4
             @test length(overlap_positions) / 1500 ≈ union_volume rtol=0.035
@@ -2571,6 +2588,7 @@ end
                     (position .<= SVector(0.75, 0.75, 0.75)))
                 for position in bounded_mesh_positions
             )
+            template = mr.fix(mesh)
             mesh_fixed = GI.FixedGeometry(
                 mesh,
                 (
@@ -2582,11 +2600,11 @@ end
                 ),
                 Properties.GeometryLeafProperties(0.),
                 nothing,
-                mr.MolecularPoolsConfig.fix_pools(mr.MolecularPools()),
+                template.free_parameter_tables, template.bound_parameter_tables,
             )
             Random.seed!(4567)
             fixed_mesh_positions, fixed_mesh_indices = GI.inside_sampling(
-                mesh_fixed, first(mesh_fixed.molecular_pools.free), 1000.,
+                mesh_fixed, mr.FixedFreePool{1}(), 1000.,
             )
             @test length(fixed_mesh_positions) / 1000 ≈ 1 / 6 rtol=0.1
             @test all(index == [()] for index in fixed_mesh_indices)
@@ -2843,7 +2861,7 @@ end
             Tuple{Tuple{Int, SVector{3, Float64}}, Int}
         sampling_box = mr.BoundingBox(5.)
         volume_positions, volume_indices = GI.volume_sampling(
-            fixed_cells, first(fixed_cells.molecular_pools.free), sampling_box, 0.2,
+            fixed_cells, mr.FixedFreePool{1}(), sampling_box, 0.2,
         )
         @test length(volume_positions) == length(volume_indices)
         @test count(isempty, volume_indices) ≈
@@ -2864,7 +2882,7 @@ end
             extracellular_fraction=0.2,
         ))
         surface_positions, surface_intersections = GI.random_surface_positions(
-            surface_cells, first(surface_cells.molecular_pools.bound), sampling_box, 1.,
+            surface_cells, mr.FixedBoundPool{1}(), sampling_box, 1.,
         )
         @test length(surface_positions) == length(surface_intersections)
         @test all(all(position .>= -5) && all(position .<= 5) for position in surface_positions)
@@ -3436,39 +3454,28 @@ end
         Properties.GeometryLeafProperties(2),
     ))
 
-    fixed_pools = mr.MolecularPoolsConfig.fix_pools(mr.MolecularPools(
-        free=[mr.FreePool(:water), mr.FreePool(:metabolite)],
-        bound=[mr.BoundPool(:membrane), mr.BoundPool(:protein)],
-    ))
-    @test fixed_pools.free[1] isa mr.MolecularPoolsConfig.FixedPool{1}
-    @test fixed_pools.free[2] isa mr.MolecularPoolsConfig.FixedPool{2}
-    @test fixed_pools.bound[1] isa mr.MolecularPoolsConfig.FixedPool{1}
-    @test mr.MolecularPoolsConfig.FixedFreePool{2}() isa
-          mr.MolecularPoolsConfig.FixedPool{2}
-    @test mr.MolecularPoolsConfig.FixedBoundPool{2}() isa
-          mr.MolecularPoolsConfig.FixedPool{2}
+    free_pool_1, free_pool_2 = mr.FixedFreePool{1}(), mr.FixedFreePool{2}()
+    bound_pool_1, bound_pool_2 = mr.FixedBoundPool{1}(), mr.FixedBoundPool{2}()
     pool_properties = Properties.GeometryPoolProperties((
         Properties.GeometryVectorProperties([1.0, 2.0]),
         Properties.GeometryVectorProperties([10.0, 20.0]),
     ))
     @test pool_properties isa Properties.GeometryProperties{Float64}
-    @test Properties.get_value(pool_properties, (2,), fixed_pools.free[1]) == (2.0, (1, 2))
-    @test Properties.get_value(pool_properties, (2,), fixed_pools.bound[2]) == (20.0, (2, 2))
-    @test Properties.get_value(pool_properties, (2,), fixed_pools.free[1]) == (2.0, (1, 2))
-    @test Properties.sum_values(pool_properties, [(1,), (2,)], fixed_pools.free[2]) == 30.0
-    @test Properties.prod_values(pool_properties, [(1,), (2,)], fixed_pools.free[1]) == 2.0
+    @test Properties.get_value(pool_properties, (2,), free_pool_1) == (2.0, (1, 2))
+    @test Properties.get_value(pool_properties, (2,), bound_pool_2) == (20.0, (2, 2))
+    @test Properties.get_value(pool_properties, (2,), free_pool_1) == (2.0, (1, 2))
+    @test Properties.sum_values(pool_properties, [(1,), (2,)], free_pool_2) == 30.0
+    @test Properties.prod_values(pool_properties, [(1,), (2,)], free_pool_1) == 2.0
     @test_throws BoundsError Properties.get_value(
         pool_properties,
         (1,),
-        mr.MolecularPoolsConfig.FixedFreePool{3, 2, 2}(
-            :missing, 1., 1., 0., 0., 0., SVector(0., 0.), SVector(0., 0.), 0., 0.,
-        ),
+        mr.FixedFreePool{3}(),
     )
     vector_pool_properties = Properties.GeometryPoolProperties((
         SVector(0.0, 1.0, 2.0),
         SVector(0.0, 3.0, 4.0),
     ))
-    @test Properties.get_value(vector_pool_properties, (), fixed_pools.free[1]) ==
+    @test Properties.get_value(vector_pool_properties, (), free_pool_1) ==
         (SVector(0.0, 1.0, 2.0), (1,))
 
     sphere = BaseObstructions.Sphere(1.0)

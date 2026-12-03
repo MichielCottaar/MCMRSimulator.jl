@@ -1,5 +1,5 @@
 @testset "test_permeability.jl" begin
-    free_pool(geometry) = only(geometry.molecular_pools.free)
+    free_pool(geometry) = mr.FixedFreePool{1}()
     function permeability_probability(geometry, collision, inside, timestep, pool)
         rate = mr.permeability(
             pool, geometry, inside, collision,

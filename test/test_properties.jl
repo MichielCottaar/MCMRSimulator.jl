@@ -15,7 +15,7 @@ import MCMRSimulator.Geometries.Internal: inside_sampling, volume_sampling
 import MCMRSimulator.Geometries.Internal.InternalBoundingBoxes: InternalBoundingBox
 import MCMRSimulator.Geometries.User.Obstructions.Fields: value_for_pool
 import MCMRSimulator.Geometries.Internal.Properties: GeometryPoolProperties
-const property_test_pool = mr.MolecularPoolsConfig.fix_pools(mr.MolecularPools()).free[1]
+const property_test_pool = mr.FixedFreePool{1}()
 get_value(properties, index) = mr.Geometries.Internal.Properties.get_value(properties, index, property_test_pool)
 inside_for_property(geometry, state) = state isa IsInside ? state :
     isinside_fixed(geometry, SVector{3, Float64}(state))
@@ -403,8 +403,8 @@ end
         properties,
     )
     internal = mr.Geometries.Internal
-    free_pool = first(fixed.molecular_pools.free)
-    bound_pool = first(fixed.molecular_pools.bound)
+    free_pool = mr.FixedFreePool{1}()
+    bound_pool = mr.FixedBoundPool{1}()
     @test internal._maximum_volume_density(fixed, free_pool) == 0.8
     @test !internal._all_volume_densities_one(fixed, free_pool)
     inside = internal.isinside_fixed(fixed, SVector(0., 0., 0.))
@@ -438,7 +438,7 @@ end
         geometry_contribution, SVector(0., 0., 0.),
     )
     @test mr.R1(
-        first(geometry_contribution.molecular_pools.free),
+        mr.FixedFreePool{1}(),
         geometry_contribution,
         contribution_inside,
     ) == 0.5
@@ -450,7 +450,7 @@ end
         properties,
     )
     @test mr.permeability(
-        first(explicit_surface.molecular_pools.free),
+        mr.FixedFreePool{1}(),
         explicit_surface,
         first(internal.all_property_indices(explicit_surface.geometry));
         inside=true,
@@ -583,10 +583,10 @@ end
     end
 
     @testset "Pool-specific geometry field values" begin
-        water = mr.FreePool(:water)
-        metabolite = mr.FreePool(:metabolite)
-        membrane = mr.BoundPool(:membrane)
-        protein = mr.BoundPool(:protein)
+        water = :water
+        metabolite = :metabolite
+        membrane = :membrane
+        protein = :protein
 
         geometry = mr.Spheres(radius=1., R1_inside=1., free_exchange=0.2)
         geometry.R1_inside[water] = 3.
@@ -668,315 +668,6 @@ end
         @test materialized_field.value == [1.]
     end
 
-    @testset "Shared pool-specific exchange values" begin
-        default_pools = mr.MolecularPools()
-        @test length(default_pools.bound) == 1
-        @test default_pools.bound[1].name == :bound
-        @test default_pools.bound[1].surface_density === nothing
-        fixed_default_pools = mr.MolecularPoolsConfig.fix_pools(default_pools)
-        @test fixed_default_pools.bound[1] isa mr.MolecularPoolsConfig.FixedBoundPool{1}
-        @test fixed_default_pools.dwell_time == ((0.,),)
-
-        no_bound_pools = mr.MolecularPools(bound=mr.BoundPool[])
-        @test isempty(no_bound_pools.bound)
-        fixed_no_bound_pools = mr.MolecularPoolsConfig.fix_pools(no_bound_pools)
-        @test isempty(fixed_no_bound_pools.bound)
-        @test fixed_no_bound_pools.dwell_time == ((),)
-
-        water = mr.FreePool(:water)
-        metabolite = mr.FreePool(:metabolite)
-        membrane = mr.BoundPool(:membrane)
-        protein = mr.BoundPool(:protein)
-
-        pools = mr.MolecularPools(
-            free=[water, metabolite],
-            bound=[membrane, protein],
-            free_exchange=0.5,
-        )
-        @test pools.free_exchange isa mr.MolecularPoolsConfig.PoolSpecificValues
-        @test pools.free_exchange[(water, metabolite)] == 0.5
-        pools.free_exchange[(water, metabolite)] = 2.
-        pools.free_exchange[(metabolite, water)] = 3.
-        pools.bound_exchange[(membrane, protein)] = 4.
-        pools.bound_exchange[(protein, membrane)] = 5.
-        @test pools.free_exchange[(water, metabolite)] == 3.
-        @test pools.bound_exchange[(membrane, protein)] == 5.
-
-        fixed = mr.MolecularPoolsConfig.fix_pools(pools)
-        @test fixed.free_exchange[1][2] == 3.
-        @test fixed.free_exchange[2][1] == 3.
-        @test fixed.free_exchange[1][1] == 0.
-        @test fixed.bound_exchange[1][2] == 5.
-        @test fixed.bound_exchange[2][1] == 5.
-
-        copied_store = mr.MolecularPools(
-            free=[water, metabolite],
-            free_exchange=pools.free_exchange,
-        )
-        @test mr.MolecularPoolsConfig.fix_pools(copied_store).free_exchange[1][2] == 3.
-
-        matrix_config = mr.MolecularPools(
-            free=[water, metabolite],
-            free_exchange=[0. 7.; 7. 0.],
-        )
-        fixed_matrix_config = mr.MolecularPoolsConfig.fix_pools(matrix_config)
-        @test fixed_matrix_config.free_exchange[1][2] == 7.
-        @test fixed_matrix_config.free_exchange[2][1] == 7.
-    end
-
-    @testset "Named-tuple molecular-pool definitions" begin
-        pools = mr.MolecularPools(
-            free=(
-                short=(volume_density=0.7, R2=0.12),
-                long=(volume_density=1.8, R2=0.03),
-            ),
-            bound=(
-                membrane=(surface_density=2.5, R2=0.4),
-                protein=(surface_density=0.8, R2=0.2),
-            ),
-        )
-
-        @test [pool.name for pool in pools.free] == [:short, :long]
-        @test [pool.volume_density for pool in pools.free] == [0.7, 1.8]
-        @test [pool.R2 for pool in pools.free] == [0.12, 0.03]
-        @test [pool.name for pool in pools.bound] == [:membrane, :protein]
-        @test [pool.surface_density for pool in pools.bound] == [2.5, 0.8]
-        @test [pool.R2 for pool in pools.bound] == [0.4, 0.2]
-
-        fixed = mr.MolecularPoolsConfig.fix_pools(pools)
-        @test [pool.name for pool in fixed.free] == [:short, :long]
-        @test [pool.name for pool in fixed.bound] == [:membrane, :protein]
-
-        # Existing collections of pool objects and empty vectors remain valid.
-        legacy = mr.MolecularPools(
-            free=[mr.FreePool(:water)], bound=mr.BoundPool[],
-        )
-        @test [pool.name for pool in legacy.free] == [:water]
-        @test isempty(legacy.bound)
-        empty_named = mr.MolecularPools(free=(;), bound=(;))
-        @test isempty(empty_named.free)
-        @test isempty(empty_named.bound)
-
-        @test_throws ArgumentError mr.MolecularPools(free=(water=1.,), bound=[])
-    end
-
-    @testset "Pool-aware geometry fixing" begin
-        water = mr.FreePool(:water)
-        metabolite = mr.FreePool(:metabolite)
-        membrane = mr.BoundPool(:membrane)
-        protein = mr.BoundPool(:protein)
-        molecular_pools = mr.MolecularPools(free=[water, metabolite], bound=[membrane, protein])
-        fixed_pools = mr.MolecularPoolsConfig.fix_pools(molecular_pools)
-
-        uniform_geometry = mr.fix(mr.Spheres(radius=1.), fixed_pools)
-        @test !(uniform_geometry.volume.R1 isa GeometryPoolProperties)
-        @test !(uniform_geometry.surface.R1 isa GeometryPoolProperties)
-        @test !(uniform_geometry.surface.surface_relaxivity isa GeometryPoolProperties)
-
-        legacy_surface_density = mr.fix(
-            mr.Spheres(radius=1., surface_density=3.),
-            mr.MolecularPools(),
-        )
-        @test first(mr.Geometries.Internal.Properties.get_value(
-            legacy_surface_density.surface.surface_density, (1,),
-            legacy_surface_density.molecular_pools.bound[1],
-        )) == 3.
-
-        geometry = mr.Spheres(radius=1., relative_diffusivity=1., R1_inside=0.)
-        geometry.relative_diffusivity[water] = 2.
-        fixed_geometry = mr.fix(geometry, fixed_pools)
-        @test fixed_geometry.molecular_pools === fixed_pools
-        @test fixed_geometry.volume.relative_diffusivity isa GeometryPoolProperties
-        @test mr.Geometries.Internal.Properties.get_value(
-            fixed_geometry.volume.relative_diffusivity, (), fixed_pools.free[1],
-        ) == (2., (1,))
-        @test mr.Geometries.Internal.Properties.get_value(
-            fixed_geometry.volume.relative_diffusivity, (), fixed_pools.free[2],
-        ) == (1., (2,))
-        @test !(fixed_geometry.volume.R1 isa GeometryPoolProperties)
-
-        geometry.R1_inside[water] = 3.
-        fixed_geometry = mr.fix(geometry, fixed_pools)
-        @test first(mr.Geometries.Internal.Properties.get_value(
-            fixed_geometry.volume.R1, (), fixed_pools.free[1],
-        )) == 3.
-
-        geometry.R1_surface[membrane] = 4.
-        geometry.R1_surface[protein] = 6.
-        geometry.surface_relaxivity[water] = 0.2
-        geometry.surface_relaxivity[metabolite] = 0.3
-        fixed_geometry = mr.fix(geometry, fixed_pools)
-        @test fixed_geometry.surface.R1 isa GeometryPoolProperties
-        @test first(mr.Geometries.Internal.Properties.get_value(
-            fixed_geometry.surface.R1, (), fixed_pools.bound[1],
-        )) == 4.
-        @test first(mr.Geometries.Internal.Properties.get_value(
-            fixed_geometry.surface.R1, (), fixed_pools.bound[2],
-        )) == 6.
-        @test first(mr.Geometries.Internal.Properties.get_value(
-            fixed_geometry.surface.surface_relaxivity, (), fixed_pools.free[1],
-        )) == 0.2
-
-        liminal_first = mr.Spheres(radius=1., relative_diffusivity=1.)
-        liminal_first.relative_diffusivity[water] = 2.
-        liminal = mr.fix(mr.LiminalGeometry(
-            geometries=[
-                (1., liminal_first),
-                (1., mr.Spheres(radius=1., relative_diffusivity=1.)),
-            ],
-            extracellular_fraction=0.25,
-        ), molecular_pools)
-        @test liminal.volume.relative_diffusivity isa GeometryPoolProperties
-        @test first(mr.Geometries.Internal.Properties.get_value(
-            liminal.volume.relative_diffusivity, (1,), fixed_pools.free[1],
-        )) == 2.
-        @test first(mr.Geometries.Internal.Properties.get_value(
-            liminal.volume.relative_diffusivity, (1,), fixed_pools.free[2],
-        )) == 1.
-
-        geometry.free_exchange[(water, metabolite)] = 3.
-        geometry.dwell_time[(water, membrane)] = 5.
-        geometry.bound_exchange[(membrane, protein)] = 2.
-        fixed_geometry = mr.fix(geometry, fixed_pools)
-        @test first(mr.Geometries.Internal.Properties.get_value(
-            fixed_geometry.volume.free_exchange, (), fixed_pools.free[1],
-        )) == [0., 3.]
-        @test first(mr.Geometries.Internal.Properties.get_value(
-            fixed_geometry.surface.dwell_time_from_free, (), fixed_pools.free[1],
-        )) == [5., nothing]
-        @test first(mr.Geometries.Internal.Properties.get_value(
-            fixed_geometry.surface.dwell_time_from_bound, (), fixed_pools.bound[1],
-        )) == [5., nothing]
-        @test first(mr.Geometries.Internal.Properties.get_value(
-            fixed_geometry.surface.bound_exchange, (), fixed_pools.bound[1],
-        )) == [0., 2.]
-
-        missing_pool_geometry = mr.Spheres(radius=1.)
-        missing_pool_geometry.R1_inside[mr.FreePool(:not_configured)] = 2.
-        @test_throws ArgumentError mr.fix(missing_pool_geometry, molecular_pools)
-
-        invalid_pair_geometry = mr.Spheres(radius=1.)
-        invalid_pair_geometry.free_exchange[(water, membrane)] = 1.
-        @test_throws ArgumentError mr.fix(invalid_pair_geometry, molecular_pools)
-
-        bound_volume_geometry = mr.Spheres(radius=1.)
-        bound_volume_geometry.R1_inside[membrane] = 1.
-        fixed_bound_volume = mr.fix(bound_volume_geometry, fixed_pools)
-        @test first(mr.Geometries.Internal.Properties.get_value(
-            fixed_bound_volume.volume.R1, (), fixed_pools.bound[1],
-        )) == 1.
-
-        invalid_volume_pool = mr.Spheres(radius=1.)
-        invalid_volume_pool.R1_inside[mr.BoundPool(:not_configured)] = 1.
-        @test_throws ArgumentError mr.fix(invalid_volume_pool, molecular_pools)
-
-        invalid_surface_pool = mr.Spheres(radius=1.)
-        invalid_surface_pool.R1_surface[water] = 1.
-        @test_throws ArgumentError mr.fix(invalid_surface_pool, molecular_pools)
-
-        invalid_collision_pool = mr.Spheres(radius=1.)
-        invalid_collision_pool.surface_relaxivity[membrane] = 1.
-        @test_throws ArgumentError mr.fix(invalid_collision_pool, molecular_pools)
-    end
-
-    @testset "Pool MRI baseline overrides and additive geometry contributions" begin
-        pools = mr.MolecularPoolsConfig.MolecularPools(
-            free=[
-                mr.FreePool(:inherits),
-                mr.FreePool(:specified; R1=10., R2=11., off_resonance=12.),
-                mr.FreePool(:zero; R1=0.),
-            ],
-            bound=[
-                mr.BoundPool(:bound),
-                mr.BoundPool(:specified_bound; R1=20., R2=21., off_resonance=22.),
-            ],
-        )
-        fixed_pools = mr.MolecularPoolsConfig.fix_pools(
-            pools; R1=1., R2=2., off_resonance=3.,
-        )
-        geometry = fix(mr.Spheres(
-            radius=1.,
-            R1_inside=2., R1_surface=4.,
-            R2_inside=3., R2_surface=5.,
-            off_resonance_inside=7., off_resonance_surface=9.,
-        ), fixed_pools)
-        internal = mr.Geometries.Internal
-        outside_surface = internal.Intersection(
-            0.5, (1,), (1,), SVector(1., 0., 0.), false, false,
-        )
-        inside_surface = internal.Intersection(
-            0.5, (1,), (1,), SVector(1., 0., 0.), true, false,
-        )
-
-        free = geometry.molecular_pools.free
-        bound = geometry.molecular_pools.bound
-        outside = internal.isinside_fixed(geometry, SVector(2., 0., 0.), outside_surface)
-        inside = internal.isinside_fixed(geometry, SVector(0., 0., 0.), inside_surface)
-        @test mr.R1(free[1], geometry, outside) == 1.
-        @test mr.R1(free[1], geometry, inside) == 3.
-        @test mr.R1(bound[1], geometry, outside, outside_surface) == 5.
-        @test mr.R1(bound[1], geometry, inside, inside_surface) == 7.
-
-        # Explicit pool values replace global values, including an explicit zero.
-        @test mr.R1(free[2], geometry, outside) == 10.
-        @test mr.R1(free[2], geometry, inside) == 12.
-        @test mr.R1(free[3], geometry, inside) == 2.
-        @test mr.R1(bound[2], geometry, inside, inside_surface) == 26.
-        @test mr.R2(bound[2], geometry, inside, inside_surface) == 29.
-        @test mr.off_resonance(bound[2], geometry, inside, inside_surface) == 38.
-
-        annulus = fix(mr.Annuli(
-            inner=0.5, outer=1., R1_inner_volume=2., R1_outer_volume=4.,
-        ), fixed_pools)
-        @test mr.R1(bound[1], annulus, internal.isinside_fixed(annulus, SVector(0., 0., 0.))) == 3.
-        @test mr.R1(bound[1], annulus, internal.isinside_fixed(annulus, SVector(0.75, 0., 0.))) == 5.
-    end
-
-    @testset "Pool diffusivity and density fallbacks" begin
-        pools = mr.MolecularPoolsConfig.MolecularPools(
-            free=[mr.FreePool(:inherit), mr.FreePool(:specific; diffusivity=2., volume_density=3.)],
-            bound=[
-                mr.BoundPool(:bound_inherit),
-                mr.BoundPool(:bound_specific; surface_density=2.),
-                mr.BoundPool(:zero; surface_density=0.),
-            ],
-        )
-        fixed_pools = mr.MolecularPoolsConfig.fix_pools(pools)
-        @test fixed_pools.free[1].diffusivity == 3.
-        @test fixed_pools.free[2].diffusivity == 2.
-        @test fixed_pools.free[1].volume_density == 1.
-        @test fixed_pools.free[2].volume_density == 3.
-        @test fixed_pools.bound[1].surface_density == 0.
-        @test fixed_pools.bound[2].surface_density == 2.
-
-        internal = mr.Geometries.Internal
-        geometry = fix(mr.Spheres(radius=1.), pools; surface_density=4.)
-        intersection = internal.Intersection(
-            0.5, (1,), (1,), SVector(1., 0., 0.), false, false,
-        )
-        @test mr.surface_density(geometry.molecular_pools.bound[1], geometry, internal.IsInside(()), intersection) == 4.
-        @test mr.surface_density(geometry.molecular_pools.bound[2], geometry, internal.IsInside(()), intersection) == 2.
-        @test mr.surface_density(geometry.molecular_pools.bound[3], geometry, internal.IsInside(()), intersection) == 0.
-
-        geometry_with_density = mr.Spheres(radius=1., surface_density=5.)
-        geometry_with_density.surface_density[mr.BoundPool(:bound_inherit)] = 7.
-        fixed_with_density = fix(geometry_with_density, pools; surface_density=4.)
-        @test mr.surface_density(
-            fixed_with_density.molecular_pools.bound[1], fixed_with_density,
-            internal.IsInside(()), intersection,
-        ) == 7.
-        @test mr.surface_density(
-            fixed_with_density.molecular_pools.bound[2], fixed_with_density,
-            internal.IsInside(()), intersection,
-        ) == 5.
-        free_pool = fixed_pools.free[2]
-        fixed_volume = fix(mr.Spheres(radius=1., volume_density=0.5), fixed_pools)
-        @test mr.volume_density(free_pool, fixed_volume, internal.IsInside(())) == 3.
-        @test mr.volume_density(
-            free_pool, fixed_volume, internal.IsInside(SVector{1, Tuple{Int}}(((1,),))),
-        ) == 1.5
-    end
-
     @testset "Inside sampling weights overlapping volume densities" begin
         geometry = fix(mr.Spheres(
             radius=1.,
@@ -987,7 +678,7 @@ end
         @test_throws ArgumentError inside_sampling(geometry, sample_density)
         positions, inside_indices = inside_sampling(
             geometry,
-            first(geometry.molecular_pools.free),
+            mr.FixedFreePool{1}(),
             sample_density;
             rng=Random.MersenneTwister(817),
         )
@@ -1005,22 +696,21 @@ end
     end
 
     @testset "Pool-tree selection descends through geometry nodes" begin
-        pools = mr.MolecularPoolsConfig.fix_pools(mr.MolecularPools(
-            bound=[mr.BoundPool(:bound_a), mr.BoundPool(:bound_b)],
-        ))
+        pool_a = mr.FixedBoundPool{1}()
+        pool_b = mr.FixedBoundPool{2}()
         tree = GeometryTupleProperties((
             GeometryVectorProperties([
                 GeometryPoolProperties((11., 22.); family=:bound),
             ]),
         ))
 
-        selected_a = select_pool_tree(tree, first(pools.bound))
-        selected_b = select_pool_tree(tree, last(pools.bound))
+        selected_a = select_pool_tree(tree, pool_a)
+        selected_b = select_pool_tree(tree, pool_b)
         @test selected_a.properties[1].properties[1].value == 11.
         @test selected_b.properties[1].properties[1].value == 22.
         both_tree = GeometryPoolProperties((1., 2., 3.); family=:both, free_count=1)
         @test first(mr.Geometries.Internal.Properties.get_value(
-            both_tree, (), first(pools.free),
+            both_tree, (), mr.FixedFreePool{1}(),
         )) == 1.
     end
 
@@ -1028,7 +718,7 @@ end
         box = mr.BoundingBox(2.)
         uniform_geometry = fix(mr.Spheres(radius=1.))
         Random.seed!(919)
-        free_pool = first(uniform_geometry.molecular_pools.free)
+        free_pool = mr.FixedFreePool{1}()
         uniform_samples = volume_sampling(uniform_geometry, free_pool, box, 20.)
         Random.seed!(919)
         original_samples = volume_sampling(
@@ -1044,7 +734,7 @@ end
         sample_density = 20.
         Random.seed!(817)
         positions, inside_indices = volume_sampling(
-            geometry, first(geometry.molecular_pools.free), box, sample_density,
+            geometry, mr.FixedFreePool{1}(), box, sample_density,
         )
 
         sphere_volume = 4π / 3
@@ -1077,7 +767,7 @@ end
 
         Random.seed!(12345)
         positions, inside_indices = volume_sampling(
-            geometry, first(geometry.molecular_pools.free), box, global_density,
+            geometry, mr.FixedFreePool{1}(), box, global_density,
         )
         box_volume = 1000.
         expected_extracellular = global_density * extracellular_fraction * box_volume

@@ -29,24 +29,30 @@
 end
 
 @testset "Infinite-dwell pools do not perturb existing exchange" begin
-    free_definition = mr.FreePool(:free)
-    bound_definition = mr.BoundPool(:bound; surface_density=1.)
-    legacy_pools = mr.MolecularPools(
-        free=[free_definition], bound=[bound_definition], dwell_time=0.5,
+    properties = mr.GlobalProperties(free=[:free], bound=[:bound])
+    properties.surface_density[pool=:bound, extracellular=true] = 1.
+    properties.dwell_time[
+        pool=:bound, target_pool=:free, extracellular=true,
+    ] = 0.5
+    extended_properties = mr.GlobalProperties(
+        free=[:free], bound=[:bound, :dormant],
     )
-    extended_pools = mr.MolecularPools(
-        free=[free_definition],
-        bound=[bound_definition, mr.BoundPool(:dormant; surface_density=10.)],
-        dwell_time=reshape([0.5, Inf], 1, 2),
-    )
+    extended_properties.surface_density[pool=:bound, extracellular=true] = 1.
+    extended_properties.surface_density[pool=:dormant, extracellular=true] = 10.
+    extended_properties.dwell_time[
+        pool=:bound, target_pool=:free, extracellular=true,
+    ] = 0.5
+    extended_properties.dwell_time[
+        pool=:dormant, target_pool=:free, extracellular=true,
+    ] = Inf
     geometry = mr.Spheres(radius=1.)
-    legacy_geometry = mr.fix(geometry, legacy_pools; diffusivity=1.)
-    extended_geometry = mr.fix(geometry, extended_pools; diffusivity=1.)
+    legacy_geometry = mr.fix(geometry, properties; diffusivity=1.)
+    extended_geometry = mr.fix(geometry, extended_properties; diffusivity=1.)
 
     function sample_collision(fixed_geometry)
         positions, intersections = mr.Geometries.Internal.random_surface_positions(
             fixed_geometry,
-            first(fixed_geometry.molecular_pools.bound),
+            mr.FixedBoundPool{1}(),
             mr.BoundingBox(2.),
             5.,
         )
@@ -59,8 +65,8 @@ end
     legacy_inside, legacy_collision = sample_collision(legacy_geometry)
     extended_inside, extended_collision = sample_collision(extended_geometry)
 
-    legacy_free = first(legacy_geometry.molecular_pools.free)
-    extended_free = first(extended_geometry.molecular_pools.free)
+    legacy_free = mr.FixedFreePool{1}()
+    extended_free = mr.FixedFreePool{1}()
     legacy_simulation = (geometry=legacy_geometry,)
     extended_simulation = (geometry=extended_geometry,)
     for seed in 1:10
@@ -76,11 +82,10 @@ end
         )
         extended_next_random = rand()
 
-        @test (isnothing(legacy_choice) ? nothing : legacy_choice.name) ==
-            (isnothing(extended_choice) ? nothing : extended_choice.name)
+        @test typeof(legacy_choice) == typeof(extended_choice)
         @test legacy_next_random == extended_next_random
         if !isnothing(extended_choice)
-            @test extended_choice.name === :bound
+            @test extended_choice isa mr.FixedBoundPool{1}
         end
     end
 

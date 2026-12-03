@@ -10,17 +10,21 @@
         nspins = 10000
 
         function t2_signal(exchange_rate)
-            pools = mr.MolecularPools(
-                free=[
-                    mr.FreePool(:short; volume_density=short_density, R2=short_R2),
-                    mr.FreePool(:long; volume_density=long_density, R2=long_R2),
-                ],
-                bound=[], free_exchange=exchange_rate,
+            properties = mr.GlobalProperties(
+                free=[:short, :long], bound=Symbol[],
             )
-            simulation = mr.Simulation(
-                sequence; molecular_pools=pools, diffusivity=0., timestep=0.1,
-                verbose=false,
-            )
+            properties.volume_density[pool=:short, extracellular=true] = short_density
+            properties.volume_density[pool=:long, extracellular=true] = long_density
+            properties.R2[pool=:short, extracellular=true] = short_R2
+            properties.R2[pool=:long, extracellular=true] = long_R2
+            properties.free_exchange[
+                pool=:short, target_pool=:long, extracellular=true,
+            ] = exchange_rate
+            properties.free_exchange[
+                pool=:long, target_pool=:short, extracellular=true,
+            ] = exchange_rate
+            properties.diffusivity = 0.
+            simulation = mr.Simulation(sequence; properties, timestep=0.1, verbose=false)
             mr.transverse.(mr.readout(
                 nspins, simulation; bounding_box=mr.BoundingBox(2.),
             )) ./ nspins
@@ -44,36 +48,40 @@
     end
 
 @testset "Pool MRI values override simulation defaults" begin
-        pools = mr.MolecularPoolsConfig.MolecularPools(
-            free=[mr.FreePool(:water; R1=0.3)],
-            bound=[],
-        )
-        geometry = mr.Geometries.Fix.fix([], pools)
+        properties = mr.GlobalProperties(free=[:water], bound=Symbol[])
+        properties.R1[pool=:water, extracellular=true] = 0.3
+        properties.diffusivity = 0.
+        geometry = mr.Geometries.Fix.fix([], properties)
         simulation = mr.Simulation(
-            build_sequence(1.0); geometry, diffusivity=0., R1=0.8, verbose=false,
+            build_sequence(1.0); geometry, verbose=false,
         )
         initial = mr.Spin(position=[0., 0., 0.], nsequences=1, longitudinal=0.)
         evolved = only(mr.evolve(initial, simulation, 1.0))
         @test mr.longitudinal(evolved) ≈ 1 - exp(-0.3)
 end
 
-@testset "Simulation accepts a molecular-pool configuration" begin
-    pools = mr.MolecularPools(
-        free=[mr.FreePool(:water), mr.FreePool(:slow; diffusivity=0.5)],
-        bound=[mr.BoundPool(:membrane; surface_density=2.)],
-    )
+    @testset "Simulation accepts global pool properties" begin
+    properties = mr.GlobalProperties(free=[:water, :slow], bound=[:membrane])
+    properties.diffusivity[pool=:water, extracellular=true] = 3.
+    properties.diffusivity[pool=:slow, extracellular=true] = 0.5
+    properties.surface_density[pool=:membrane, extracellular=true] = 2.
+    properties.dwell_time = 1.
     simulation = mr.Simulation(
-        [], geometry=mr.Spheres(radius=1.), molecular_pools=pools,
-        diffusivity=3., surface_density=1., dwell_time=1., verbose=false,
+        [], geometry=mr.Spheres(radius=1.), properties=properties,
+        verbose=false,
     )
-    @test [pool.name for pool in simulation.geometry.molecular_pools.free] == [:water, :slow]
-    @test [pool.diffusivity for pool in simulation.geometry.molecular_pools.free] == [3., 0.5]
-    @test first(simulation.geometry.molecular_pools.bound).surface_density == 2.
+    @test simulation.geometry.free_parameter_tables.pool_names == (:water, :slow)
+    @test simulation.geometry.bound_parameter_tables.pool_names == (:membrane,)
+    @test mr.diffusivity(mr.FixedFreePool{1}(), simulation.geometry, mr.Geometries.Internal.IsInside(nothing)) == 3.
+    @test mr.diffusivity(mr.FixedFreePool{2}(), simulation.geometry, mr.Geometries.Internal.IsInside(nothing)) == 0.5
+    @test mr.surface_density(
+        mr.FixedBoundPool{1}(), simulation.geometry, mr.Geometries.Internal.IsInside(nothing),
+    ) == 2.
     @test !hasproperty(simulation, :diffusivity)
 
     @test mr.Simulation([], geometry=simulation.geometry, verbose=false).geometry === simulation.geometry
     @test_throws ArgumentError mr.Simulation(
-        [], geometry=simulation.geometry, molecular_pools=pools, verbose=false,
+        [], geometry=simulation.geometry, properties=properties, verbose=false,
     )
 end
 
@@ -110,16 +118,14 @@ end
         positions = fill(SVector(0., 0., 0.), nspins)
 
         function pool_mean_squared_displacement(global_diffusivity, pool_diffusivity, relative_diffusivity)
-            pool = isnothing(pool_diffusivity) ? mr.FreePool(:water) :
-                mr.FreePool(:water; diffusivity=pool_diffusivity)
-            pools = mr.MolecularPoolsConfig.MolecularPools(free=[pool], bound=[])
+            properties = mr.GlobalProperties(free=[:water], bound=Symbol[])
+            properties.diffusivity[pool=:water, extracellular=true] =
+                something(pool_diffusivity, global_diffusivity)
             fixed_geometry = mr.Geometries.Fix.fix(
-                mr.Spheres(radius=10., relative_diffusivity=relative_diffusivity), pools;
-                diffusivity=global_diffusivity,
+                mr.Spheres(radius=10., relative_diffusivity=relative_diffusivity), properties,
             )
             simulation = mr.Simulation(
-                [], geometry=fixed_geometry, diffusivity=global_diffusivity,
-                timestep=duration, verbose=false,
+                [], geometry=fixed_geometry, timestep=duration, verbose=false,
             )
             Random.seed!(9182)
             evolved = mr.evolve(mr.Snapshot(positions), simulation, duration)
@@ -159,8 +165,8 @@ end
 
     @testset "Spin pool identity is preserved and constrained" begin
         fixed = mr.fix(mr.Spheres(radius=1.))
-        free_pool = only(fixed.molecular_pools.free)
-        bound_pool = only(fixed.molecular_pools.bound)
+        free_pool = mr.FixedFreePool{1}()
+        bound_pool = mr.FixedBoundPool{1}()
         @test isnothing(mr.Spin().pool)
 
         spin = mr.Spin(nsequences=0, pool=free_pool)
@@ -201,14 +207,14 @@ end
         mr.Evolve.draw_step!(
             moving_spin, binding_simulation, parts, B0s, SVector(0.1, 0., 0.),
         )
-        @test moving_spin.pool isa mr.MolecularPoolsConfig.FixedBoundPool{1}
+        @test moving_spin.pool isa mr.FixedBoundPool{1}
 
         release_simulation = mr.Simulation(
             [], geometry=mr.Walls(position=0.), diffusivity=1.,
             surface_density=0., dwell_time=1e-8, verbose=false, timestep=0.1,
         )
         mr.Evolve.draw_step!(moving_spin, release_simulation, parts, B0s)
-        @test moving_spin.pool isa mr.MolecularPoolsConfig.FixedFreePool{1}
+        @test moving_spin.pool isa mr.FixedFreePool{1}
     end
 
     @testset "Same-family pool exchange" begin
@@ -221,12 +227,12 @@ end
         B0s = SVector{0, Float64}()
         nspins = 4000
         expected_fraction = (1 - exp(-2rate * duration)) / 2
-        free_pools = mr.MolecularPools(
-            free=[mr.FreePool(:a), mr.FreePool(:b)], bound=[], free_exchange=rate,
-        )
+        free_pools = mr.GlobalProperties(free=[:a, :b], bound=Symbol[])
+        free_pools.free_exchange[pool=:a, target_pool=:b, extracellular=true] = rate
+        free_pools.free_exchange[pool=:b, target_pool=:a, extracellular=true] = rate
         free_geometry = mr.fix([], free_pools)
         free_simulation = mr.Simulation([], geometry=free_geometry, timestep=duration, verbose=false)
-        initial_free_pool = first(free_geometry.molecular_pools.free)
+        initial_free_pool = mr.FixedFreePool{1}()
         Random.seed!(9821)
         free_spins = mr.Simulations._constrain_snapshot(mr.Snapshot([
             mr.Spin(nsequences=0, pool=initial_free_pool) for _ in 1:nspins
@@ -234,25 +240,23 @@ end
         for spin in free_spins
             mr.Evolve.draw_step!(spin, free_simulation, parts, B0s)
         end
-        @test count(spin -> spin.pool.name === :b, free_spins) / nspins ≈ expected_fraction atol=0.025
+        @test count(spin -> spin.pool isa mr.FixedFreePool{2}, free_spins) / nspins ≈ expected_fraction atol=0.025
         @test all(spin -> spin.status === :valid && !mr.stuck(spin), free_spins)
         @test all(spin -> all(isfinite, spin.position), free_spins)
 
         # Exchange rates are weighted by the target pool's volume density, so
         # the long-time population follows the specified density ratio.
         source_density, target_density = 1., 4.
-        unequal_free_pools = mr.MolecularPools(
-            free=[
-                mr.FreePool(:a; volume_density=source_density),
-                mr.FreePool(:b; volume_density=target_density),
-            ],
-            bound=[], free_exchange=rate,
-        )
+        unequal_free_pools = mr.GlobalProperties(free=[:a, :b], bound=Symbol[])
+        unequal_free_pools.volume_density[pool=:a, extracellular=true] = source_density
+        unequal_free_pools.volume_density[pool=:b, extracellular=true] = target_density
+        unequal_free_pools.free_exchange[pool=:a, target_pool=:b, extracellular=true] = rate
+        unequal_free_pools.free_exchange[pool=:b, target_pool=:a, extracellular=true] = rate
         unequal_free_geometry = mr.fix([], unequal_free_pools)
         unequal_free_simulation = mr.Simulation(
             [], geometry=unequal_free_geometry, timestep=duration, verbose=false,
         )
-        source_free_pool = first(unequal_free_geometry.molecular_pools.free)
+        source_free_pool = mr.FixedFreePool{1}()
         unequal_free_spins = mr.Simulations._constrain_snapshot(mr.Snapshot([
             mr.Spin(nsequences=0, pool=source_free_pool, rng=mr.FixedXoshiro(seed))
             for seed in 1:nspins
@@ -262,7 +266,7 @@ end
         end
         expected_unequal_fraction = target_density / (source_density + target_density) *
             (1 - exp(-rate * (source_density + target_density) * duration))
-        @test count(spin -> spin.pool.name === :b, unequal_free_spins) / nspins ≈
+        @test count(spin -> spin.pool isa mr.FixedFreePool{2}, unequal_free_spins) / nspins ≈
             expected_unequal_fraction atol=0.025
 
         # With unchanged diffusivity an exchange checkpoint must preserve the
@@ -279,43 +283,43 @@ end
         end
         @test found_exchange
 
-        immobile_geometry = mr.fix([], mr.MolecularPools(
-            free=[mr.FreePool(:a; diffusivity=0.), mr.FreePool(:b; diffusivity=0.)],
-            bound=[], free_exchange=rate,
-        ))
+        immobile_properties = mr.GlobalProperties(free=[:a, :b], bound=Symbol[])
+        immobile_properties.diffusivity[pool=:a, extracellular=true] = 0.
+        immobile_properties.diffusivity[pool=:b, extracellular=true] = 0.
+        immobile_properties.free_exchange[pool=:a, target_pool=:b, extracellular=true] = rate
+        immobile_properties.free_exchange[pool=:b, target_pool=:a, extracellular=true] = rate
+        immobile_geometry = mr.fix([], immobile_properties)
         immobile_simulation = mr.Simulation([], geometry=immobile_geometry, timestep=duration, verbose=false)
         immobile = only(mr.Simulations._constrain_snapshot(mr.Snapshot([
-            mr.Spin(nsequences=0, pool=first(immobile_geometry.molecular_pools.free), rng=mr.FixedXoshiro(7)),
+            mr.Spin(nsequences=0, pool=mr.FixedFreePool{1}(), rng=mr.FixedXoshiro(7)),
         ]), immobile_simulation))
         mr.Evolve.draw_step!(immobile, immobile_simulation, parts, B0s)
         @test immobile.position == zero(SVector{3, Float64})
         @test immobile.status === :valid
 
-        bound_pools = mr.MolecularPools(
-            free=[], bound=[mr.BoundPool(:a; surface_density=1.), mr.BoundPool(:b; surface_density=1.)],
-            bound_exchange=rate,
-        )
+        bound_pools = mr.GlobalProperties(free=Symbol[], bound=[:a, :b])
+        bound_pools.surface_density[pool=:a, extracellular=true] = 1.
+        bound_pools.surface_density[pool=:b, extracellular=true] = 1.
+        bound_pools.bound_exchange[pool=:a, target_pool=:b, extracellular=true] = rate
+        bound_pools.bound_exchange[pool=:b, target_pool=:a, extracellular=true] = rate
         bound_geometry = mr.fix(mr.Spheres(radius=1.), bound_pools)
         bound_simulation = mr.Simulation([], geometry=bound_geometry, timestep=duration, verbose=false)
         samples = mr.spin_sampling(bound_geometry, mr.BoundingBox(2.), 10.)
-        initial_bound = first(filter(spin -> spin.pool.name === :a, samples))
+        initial_bound = first(filter(spin -> spin.pool isa mr.FixedBoundPool{1}, samples))
         bound_spins = [deepcopy(initial_bound) for _ in 1:nspins]
         for spin in bound_spins
             spin.rng = mr.FixedXoshiro()
             mr.Evolve.draw_step!(spin, bound_simulation, parts, B0s)
         end
-        @test count(spin -> spin.pool.name === :b, bound_spins) / nspins ≈ expected_fraction atol=0.025
+        @test count(spin -> spin.pool isa mr.FixedBoundPool{2}, bound_spins) / nspins ≈ expected_fraction atol=0.025
         @test all(spin -> spin.position == initial_bound.position && mr.stuck(spin), bound_spins)
 
         source_surface_density, target_surface_density = 1., 4.
-        unequal_bound_pools = mr.MolecularPools(
-            free=[],
-            bound=[
-                mr.BoundPool(:a; surface_density=source_surface_density),
-                mr.BoundPool(:b; surface_density=target_surface_density),
-            ],
-            bound_exchange=rate,
-        )
+        unequal_bound_pools = mr.GlobalProperties(free=Symbol[], bound=[:a, :b])
+        unequal_bound_pools.surface_density[pool=:a, extracellular=true] = source_surface_density
+        unequal_bound_pools.surface_density[pool=:b, extracellular=true] = target_surface_density
+        unequal_bound_pools.bound_exchange[pool=:a, target_pool=:b, extracellular=true] = rate
+        unequal_bound_pools.bound_exchange[pool=:b, target_pool=:a, extracellular=true] = rate
         unequal_bound_geometry = mr.fix(mr.Spheres(radius=1.), unequal_bound_pools)
         unequal_bound_simulation = mr.Simulation(
             [], geometry=unequal_bound_geometry, timestep=duration, verbose=false,
@@ -324,7 +328,7 @@ end
             unequal_bound_geometry, mr.BoundingBox(2.), 10.,
         )
         initial_unequal_bound = first(filter(
-            spin -> spin.pool.name === :a, unequal_bound_samples,
+            spin -> spin.pool isa mr.FixedBoundPool{1}, unequal_bound_samples,
         ))
         unequal_bound_spins = [deepcopy(initial_unequal_bound) for _ in 1:nspins]
         for (seed, spin) in enumerate(unequal_bound_spins)
@@ -334,7 +338,7 @@ end
         expected_unequal_bound_fraction = target_surface_density /
             (source_surface_density + target_surface_density) *
             (1 - exp(-rate * (source_surface_density + target_surface_density) * duration))
-        @test count(spin -> spin.pool.name === :b, unequal_bound_spins) / nspins ≈
+        @test count(spin -> spin.pool isa mr.FixedBoundPool{2}, unequal_bound_spins) / nspins ≈
             expected_unequal_bound_fraction atol=0.025
         @test all(spin -> spin.position == initial_unequal_bound.position && mr.stuck(spin), unequal_bound_spins)
 
@@ -351,22 +355,25 @@ end
     @testset "Multipool equilibrium in repeating walls" begin
         wall_spacing = 2.
         bounding_box = mr.BoundingBox(4.)
-        pools = mr.MolecularPools(
-            free=[
-                mr.FreePool(:free_a; volume_density=0.8),
-                mr.FreePool(:free_b; volume_density=1.9),
-            ],
-            bound=[
-                mr.BoundPool(:bound_a; surface_density=1.3),
-                mr.BoundPool(:bound_b; surface_density=2.7),
-            ],
-            free_exchange=0.4,
-            bound_exchange=0.3,
-            dwell_time=0.6,
+        pools = mr.GlobalProperties(
+            free=[:free_a, :free_b], bound=[:bound_a, :bound_b],
         )
+        pools.volume_density[pool=:free_a, extracellular=true] = 0.8
+        pools.volume_density[pool=:free_b, extracellular=true] = 1.9
+        pools.surface_density[pool=:bound_a, extracellular=true] = 1.3
+        pools.surface_density[pool=:bound_b, extracellular=true] = 2.7
+        pools.free_exchange[pool=:free_a, target_pool=:free_b, extracellular=true] = 0.4
+        pools.free_exchange[pool=:free_b, target_pool=:free_a, extracellular=true] = 0.4
+        pools.bound_exchange[pool=:bound_a, target_pool=:bound_b, extracellular=true] = 0.3
+        pools.bound_exchange[pool=:bound_b, target_pool=:bound_a, extracellular=true] = 0.3
+        for bound_name in (:bound_a, :bound_b), free_name in (:free_a, :free_b)
+            pools.dwell_time[
+                pool=bound_name, target_pool=free_name, extracellular=true,
+            ] = 0.6
+        end
         simulation = mr.Simulation(
             [], geometry=mr.Walls(position=-1., repeats=wall_spacing),
-            molecular_pools=pools, diffusivity=3.,
+            properties=pools, diffusivity=3.,
             timestep=(transfer=0.1,), verbose=false,
         )
 
@@ -388,8 +395,11 @@ end
         Random.seed!(7031)
         nspins = 4000
         sampled = mr.Snapshot(nspins, simulation, bounding_box)
+        pool_token(name) = name === :free_a ? mr.FixedFreePool{1}() :
+            name === :free_b ? mr.FixedFreePool{2}() :
+            name === :bound_a ? mr.FixedBoundPool{1}() : mr.FixedBoundPool{2}()
         fraction_by_pool(snapshot, name) =
-            count(spin -> spin.pool.name === name, snapshot) / length(snapshot)
+            count(spin -> spin.pool == pool_token(name), snapshot) / length(snapshot)
 
         for name in keys(equilibrium_fractions)
             @test fraction_by_pool(sampled, name) ≈ equilibrium_fractions[name] atol=0.025
@@ -397,7 +407,7 @@ end
 
         evolved = mr.evolve(sampled, simulation, 20.)
         @test any(
-            initial.pool.name !== final.pool.name
+            initial.pool != final.pool
             for (initial, final) in zip(sampled, evolved)
         )
         for name in keys(equilibrium_fractions)
@@ -422,7 +432,7 @@ end
         @test length(spin.property_indices) == 4
         @test isconcretetype(eltype(spin.property_indices))
         inside = internal.IsInside(spin.isinside, spin.property_indices)
-        pool = only(fixed.molecular_pools.free)
+        pool = mr.FixedFreePool{1}()
         @test mr.R1(pool, fixed, inside) ≈ 0.3
         @test mr.R2(pool, fixed, inside) ≈ 0.4
         @test mr.off_resonance(pool, fixed, inside) ≈ 1.1

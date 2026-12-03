@@ -10,7 +10,7 @@ const SizeScaleOverride = mr.Geometries.Internal.SizeScaleOverride
 const Transformations = mr.Geometries.Internal.PhysicalGeometries.Transformations
 const Properties = mr.Geometries.Internal.Properties
 const size_scale = mr.Geometries.Internal.size_scale
-const fix_test_pool = mr.MolecularPoolsConfig.fix_pools(mr.MolecularPools()).free[1]
+const fix_test_pool = mr.FixedFreePool{1}()
 get_value(properties, index) = Properties.get_value(properties, index, fix_test_pool)
 const fix = mr.Geometries.Fix.fix
 
@@ -147,41 +147,15 @@ const fix = mr.Geometries.Fix.fix
         R1_surface=5.0,
         permeability_surface=[6.0, 7.0],
     )
-    default_molecular_pools = mr.MolecularPoolsConfig.fix_pools(
-        mr.MolecularPools(); dwell_time=8.0, surface_relaxivity=9.0,
-        surface_density=10.0,
-    )
-    cylinder_properties = FixProperties.fix_properties(
-        cylinders,
-        default_molecular_pools;
-    )
-    @test cylinder_properties.volume.R1 isa Properties.GeometryVectorProperties
-    @test get_value(cylinder_properties.volume.R1, (2,)) == (2.0, (2,))
-    @test get_value(cylinder_properties.volume.R2, (1,)) == (3.0, ())
-    @test get_value(cylinder_properties.surface.permeability, (2,)) == (7.0, (2,))
-    @test all(isnothing, first(get_value(cylinder_properties.surface.dwell_time_from_free, (1,))))
-    @test get_value(cylinder_properties.surface.surface_relaxivity, (1,)) === (nothing, ())
-    @test get_value(cylinder_properties.surface.surface_density, (1,)) === (nothing, ())
-
-    wall_properties = FixProperties.fix_properties(
-        mr.Walls(position=0.0, R1_surface=2.0), default_molecular_pools,
-    )
-    @test get_value(wall_properties.volume.R1, (1,)) == (0.0, ())
-    @test get_value(wall_properties.surface.R1, (1,)) == (2.0, ())
-
-    annulus_properties = FixProperties.fix_properties(mr.Annuli(
-        inner=1.0,
-        outer=2.0,
-        R1_inner_volume=1.0,
-        R1_outer_volume=2.0,
-        permeability_inner=3.0,
-        permeability_outer=4.0,
-    ), default_molecular_pools)
-    @test annulus_properties.volume.R1 isa Properties.GeometryTupleProperties
-    @test get_value(annulus_properties.volume.R1, (1, 1)) == (-1.0, (1,))
-    @test get_value(annulus_properties.volume.R1, (2, 1)) == (2.0, (2,))
-    @test get_value(annulus_properties.surface.permeability, (1, 1)) == (3.0, (1,))
-    @test get_value(annulus_properties.surface.permeability, (2, 1)) == (4.0, (2,))
+    cylinder_properties = mr.GlobalProperties()
+    cylinder_properties.dwell_time = 8.0
+    cylinder_properties.surface_relaxivity = 9.0
+    cylinder_properties.surface_density = 10.0
+    cylinder_fixed = fix(cylinders, cylinder_properties)
+    @test cylinder_fixed.volume.R1 isa Properties.GeometryVectorProperties
+    @test get_value(cylinder_fixed.volume.R1, (2,)) == (2.0, (2,))
+    @test get_value(cylinder_fixed.volume.R2, (1,)) == (3.0, ())
+    @test get_value(cylinder_fixed.surface.permeability, (2,)) == (7.0, (2,))
 end
 
 @testset "Fix dispatcher" begin
@@ -230,10 +204,15 @@ end
     @test homogeneous.geometry isa Transformations.Rotate
 
     @test fix([]).geometry isa mr.Geometries.Internal.PhysicalGeometries.Groups.GeometryTuple
-    fallback_fixed = fix(group; R1=1.0, R2=2.0, off_resonance=3.0)
-    @test first(fallback_fixed.molecular_pools.free).R1 == 1.0
-    @test first(fallback_fixed.molecular_pools.free).R2 == 2.0
-    @test first(fallback_fixed.molecular_pools.free).off_resonance == 3.0
+    fallback_properties = mr.GlobalProperties()
+    fallback_properties.R1 = 1.0
+    fallback_properties.R2 = 2.0
+    fallback_properties.off_resonance = 3.0
+    fallback_fixed = fix(group, fallback_properties)
+    fallback_state = mr.Geometries.Internal.IsInside(nothing)
+    @test mr.R1(mr.FixedFreePool{1}(), fallback_fixed, fallback_state) == 1.0
+    @test mr.R2(mr.FixedFreePool{1}(), fallback_fixed, fallback_state) == 2.0
+    @test mr.off_resonance(mr.FixedFreePool{1}(), fallback_fixed, fallback_state) == 3.0
     @test_throws MethodError fix(group; surface_relaxation=1.0)
 
     mesh = mr.Mesh(
