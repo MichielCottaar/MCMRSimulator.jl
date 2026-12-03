@@ -27,11 +27,12 @@ import ..Reflections: Reflection, has_intersection, has_hit, previous_hit, possi
 import ..Geometries.Internal:
     random_surface_positions, volume_sampling,
     FixedGeometry,
-    isinside_fixed, IsInside, inside_cache_type, property_cache_type, sorted_property_indices
+    isinside_fixed, IsInside, inside_cache_type, property_cache_type, sorted_property_indices,
+    iter_pools
 import ..Geometries.User: LiminalGeometry
 import ..Geometries.User.Obstructions: ObstructionGroup, IndexedObstruction
 import ..Methods: get_time, norm_angle
-import ..Properties: FixedPool, FixedFreePool, FixedBoundPool
+import ..Properties: FixedPool
 
 const MAX_EMPTY_SPIN_SAMPLING_ATTEMPTS = 100
 import ..Geometries: fix, fix_susceptibility
@@ -417,14 +418,7 @@ end
 spin_type(geometry::FixedGeometry, nsequences::Integer=1) = spin_type(geometry, Val(nsequences))
 
 function _pool_state_type(geometry::FixedGeometry)
-    free_count = isnothing(geometry.free_parameter_tables) ?
-        0 : length(geometry.free_parameter_tables.pool_names)
-    bound_count = isnothing(geometry.bound_parameter_tables) ?
-        0 : length(geometry.bound_parameter_tables.pool_names)
-    pool_types = (
-        (FixedFreePool{index} for index in 1:free_count)...,
-        (FixedBoundPool{index} for index in 1:bound_count)...,
-    )
+    pool_types = map(typeof, iter_pools(Val(:all), geometry))
     isempty(pool_types) ? Nothing : Core.apply_type(Union, pool_types...)
 end
 
@@ -445,9 +439,7 @@ function spin_sampling(geometry::FixedGeometry, bounding_box::BoundingBox, volum
     orientations = static_vector_type(0){SpinOrientation}()
     spins = S[]
 
-    Nf = length(geometry.free_parameter_tables.pool_names)
-    for I in 1:Nf
-        pool = FixedFreePool{I}()
+    for pool in iter_pools(Val(:free), geometry)
         volume_positions, volume_indices = volume_sampling(
             geometry, pool, bounding_box, volume_density,
         )
@@ -458,9 +450,7 @@ function spin_sampling(geometry::FixedGeometry, bounding_box::BoundingBox, volum
         ))
     end
 
-    Nb = length(geometry.bound_parameter_tables.pool_names)
-    for I in 1:Nb
-        pool = FixedBoundPool{I}()
+    for pool in iter_pools(Val(:bound), geometry)
         surface_positions, intersections = random_surface_positions(
             geometry, pool, bounding_box, volume_density,
         )
@@ -533,9 +523,7 @@ Base.show(io::IO, snap::Snapshot{N}) where {N} = print(io, "Snapshot($(length(sn
 
 function random_surface_spins(geometry::FixedGeometry, bounding_box::BoundingBox, volume_density::Number; nsequences=1, kwargs...)
     spins = Spin{nsequences}[]
-    Nb = length(geometry.bound_parameter_tables.pool_names)
-    for I in 1:Nb
-        pool = FixedBoundPool{I}()
+    for pool in iter_pools(Val(:bound), geometry)
         positions, intersections = random_surface_positions(
             geometry, pool, bounding_box, volume_density,
         )

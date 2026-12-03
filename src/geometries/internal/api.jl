@@ -24,6 +24,7 @@ import .RayGridIntersection: ray_grid_intersections
 
 export FixedGeometry, Intersection, flip, IsInside, collision_normal,
     inside_cache_type, IgnoreOverlapping, detect_intersection, random_surface_positions, volume_sampling, inside_sampling, inside_sampling_per_obstruction, projected_surface_area, inverse_mean_free_path, geometry_mesh, distance_to_surface,
+    iter_pools,
     ray_grid_intersections,
     all_property_indices,
     size_scale, SizeScaleOverride, max_timestep_sticking, max_permeability_non_inf,
@@ -57,6 +58,20 @@ end
 
 FixedGeometry(geometry, volume, surface, susceptibility) =
     FixedGeometry(geometry, volume, surface, susceptibility, nothing, nothing)
+
+"""Return a tuple of indexed pool tokens for `:free`, `:bound`, or `:all` pools."""
+iter_pools(family::Symbol, geometry::FixedGeometry) =
+    iter_pools(Val(family), geometry)
+
+_pool_count(parameter_tables) =
+    isnothing(parameter_tables) ? 0 : length(parameter_tables.pool_names)
+
+iter_pools(::Val{:free}, geometry::FixedGeometry) =
+    ntuple(index -> FixedFreePool{index}(), _pool_count(geometry.free_parameter_tables))
+iter_pools(::Val{:bound}, geometry::FixedGeometry) =
+    ntuple(index -> FixedBoundPool{index}(), _pool_count(geometry.bound_parameter_tables))
+iter_pools(::Val{:all}, geometry::FixedGeometry) =
+    (iter_pools(Val(:free), geometry)..., iter_pools(Val(:bound), geometry)...)
 
 """
     all_geometry_ids(fixed_geometry, index::Tuple)
@@ -209,7 +224,7 @@ Base.length(geometry::FixedGeometry) =
 
 function bound_intersection_type(geometry::FixedGeometry)
     indices_types = Any[]
-    for pool in _bound_pool_tokens(geometry)
+    for pool in iter_pools(Val(:bound), geometry)
         pool_indices_type = bound_intersection_type(
             geometry.geometry,
             Properties.select_pool_tree(geometry.surface.surface_density, pool),
@@ -741,11 +756,6 @@ function stick_rate_coefficient(surface_density, dwell_time, diffusivity, volume
         (dwell_time * volume_density * sqrt(diffusivity))
 end
 
-_free_pool_tokens(geometry::FixedGeometry) =
-    (FixedFreePool{index}() for index in eachindex(geometry.free_parameter_tables.pool_names))
-_bound_pool_tokens(geometry::FixedGeometry) =
-    (FixedBoundPool{index}() for index in eachindex(geometry.bound_parameter_tables.pool_names))
-
 function _extracellular_parameters(geometry::FixedGeometry, pool::FixedPool)
     tables, pool_index = _global_parameter_table(geometry, pool)
     tables.extracellular[pool_index]
@@ -754,8 +764,8 @@ end
 """Return the largest timestep permitted by local-pool surface-sticking constraints."""
 function max_timestep_sticking(geometry::FixedGeometry, scaling)
     max_coefficient = 0.
-    free_pools = collect(_free_pool_tokens(geometry))
-    bound_pools = collect(_bound_pool_tokens(geometry))
+    free_pools = iter_pools(Val(:free), geometry)
+    bound_pools = iter_pools(Val(:bound), geometry)
     (isempty(free_pools) || isempty(bound_pools)) && return Inf
 
     indices = all_property_indices(geometry.geometry)
@@ -788,7 +798,7 @@ function max_permeability_non_inf(geometry::FixedGeometry)
     maximum_permeability = 0.
     for index in all_property_indices(geometry.geometry),
         inside in (false, true),
-        pool in _free_pool_tokens(geometry)
+        pool in iter_pools(Val(:free), geometry)
         value = permeability(pool, geometry, index; inside)
         isinf(value) || (maximum_permeability = max(maximum_permeability, value))
     end
@@ -800,7 +810,7 @@ function max_surface_relaxivity(geometry::FixedGeometry)
     maximum_relaxivity = 0.
     for index in all_property_indices(geometry.geometry),
         inside in (false, true),
-        pool in _free_pool_tokens(geometry)
+        pool in iter_pools(Val(:free), geometry)
         maximum_relaxivity = max(
             maximum_relaxivity,
             surface_relaxivity(pool, geometry, index; inside),
@@ -814,7 +824,7 @@ function min_dwell_time(geometry::FixedGeometry)
     minimum_dwell_time = Inf
     for index in all_property_indices(geometry.geometry),
         inside in (false, true),
-        pool in _bound_pool_tokens(geometry)
+        pool in iter_pools(Val(:bound), geometry)
         density = surface_density(pool, geometry, index; inside)
         dwell_times = dwell_time_from_bound(pool, geometry, index; inside)
         iszero(density) && continue
@@ -914,7 +924,7 @@ function max_directional_permeability_probability(geometry::FixedGeometry, times
     maximum_permeability = 0.
     maximum_factor = 1.
 
-    for index in all_property_indices(geometry.geometry), pool in _free_pool_tokens(geometry)
+    for index in all_property_indices(geometry.geometry), pool in iter_pools(Val(:free), geometry)
         inside_activity = volume_density(
             pool, geometry, index; inside=true,
         ) * sqrt(diffusivity(pool, geometry, index; inside=true))
@@ -969,7 +979,7 @@ end
 function maximum_diffusivity(geometry::FixedGeometry)
     maximum_value = 0.
     indices = all_property_indices(geometry.geometry; volumes_only=true)
-    for pool in _free_pool_tokens(geometry)
+    for pool in iter_pools(Val(:free), geometry)
         maximum_value = max(
             maximum_value,
             diffusivity(pool, geometry, IsInside(nothing)),

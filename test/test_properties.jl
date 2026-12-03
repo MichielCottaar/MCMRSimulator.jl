@@ -20,7 +20,8 @@ get_value(properties, index) = mr.Geometries.Internal.Properties.get_value(prope
 inside_for_property(geometry, state) = state isa IsInside ? state :
     isinside_fixed(geometry, SVector{3, Float64}(state))
 relative_diffusivity(geometry, state, pool) =
-    mr.diffusivity(pool, geometry, inside_for_property(geometry, state)) / pool.diffusivity
+    mr.diffusivity(pool, geometry, inside_for_property(geometry, state)) /
+        geometry.free_parameter_tables.extracellular[typeof(pool).parameters[1]].diffusivity
 volume_density(geometry, state, pool) =
     mr.volume_density(pool, geometry, inside_for_property(geometry, state))
 

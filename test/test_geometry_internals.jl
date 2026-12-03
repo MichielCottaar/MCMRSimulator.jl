@@ -151,6 +151,13 @@ end
     properties.surface_density[pool=:bound_a, extracellular=true] = 0.5
     properties.surface_density[pool=:bound_b, extracellular=true] = 1.5
     multipool_geometry = mr.fix(mr.Spheres(radius=1.), properties)
+    @test GI.iter_pools(Val(:free), multipool_geometry) ==
+        (mr.FixedFreePool{1}(), mr.FixedFreePool{2}())
+    @test GI.iter_pools(Val(:bound), multipool_geometry) ==
+        (mr.FixedBoundPool{1}(), mr.FixedBoundPool{2}())
+    @test GI.iter_pools(Val(:all), multipool_geometry) ==
+        (mr.FixedFreePool{1}(), mr.FixedFreePool{2}(),
+         mr.FixedBoundPool{1}(), mr.FixedBoundPool{2}())
     multipool_samples = mr.spin_sampling(multipool_geometry, bounding_box, 5.)
     free_samples = filter(sample -> isnothing(sample.reflection), multipool_samples)
     bound_samples = filter(sample -> !isnothing(sample.reflection), multipool_samples)

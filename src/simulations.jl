@@ -5,7 +5,7 @@ module Simulations
 import StaticArrays: SVector, SizedVector
 import ..Geometries: ObstructionGroup, fix
 import ..Geometries: BoundingBox, BoundingBoxNotSupported
-import ..Geometries.Internal: FixedGeometry, IsInside, susceptibility_off_resonance, isinside_fixed, all_geometry_ids, inside_cache_type, sorted_property_indices, surface_label, volume_labels, inside_labels, bound_label
+import ..Geometries.Internal: FixedGeometry, IsInside, susceptibility_off_resonance, isinside_fixed, all_geometry_ids, inside_cache_type, sorted_property_indices, surface_label, volume_labels, inside_labels, bound_label, iter_pools
 import ..Reflections: previous_hit
 import ..Spins: Spin, Snapshot, SpinOrientation, UserGeometry, isinside, static_vector_type, stuck, spin_type
 import ..Methods: get_time
@@ -304,17 +304,18 @@ function _constrain_snapshot(snapshot::Snapshot{N}, simulation::Simulation) wher
         end
         pool = spin.pool
         if isnothing(pool)
-            pools = simulation.geometry.molecular_pools
             pool = if stuck(spin)
-                isempty(pools.bound) && throw(ArgumentError(
+                bound_pools = iter_pools(Val(:bound), simulation.geometry)
+                isempty(bound_pools) && throw(ArgumentError(
                     "Cannot constrain a bound spin without a configured bound pool",
                 ))
-                first(pools.bound)
+                first(bound_pools)
             else
-                isempty(pools.free) && throw(ArgumentError(
+                free_pools = iter_pools(Val(:free), simulation.geometry)
+                isempty(free_pools) && throw(ArgumentError(
                     "Cannot constrain a free spin without a configured free pool",
                 ))
-                first(pools.free)
+                first(free_pools)
             end
         end
         S(
@@ -368,10 +369,11 @@ function (prop::Property{name})(simulation::Simulation, spin::Spin) where {name}
 end
 
 function (prop::Property{name})(simulation::Simulation, position::AbstractVector{<:Real}) where {name}
-    isempty(simulation.geometry.molecular_pools.free) && throw(ArgumentError(
+    free_pools = iter_pools(Val(:free), simulation.geometry)
+    isempty(free_pools) && throw(ArgumentError(
         "A free pool is required to evaluate a property at a position",
     ))
-    pool = first(simulation.geometry.molecular_pools.free)
+    pool = first(free_pools)
     fixed_position = SVector{3, Float64}(position)
     inside = isinside_fixed(simulation.geometry, fixed_position)
     prop(pool, simulation.geometry, inside)

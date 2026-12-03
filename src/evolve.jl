@@ -22,7 +22,7 @@ import ..Reflections: Reflection, possible_reflection_types, previous_hit, direc
 import ..Properties: FixedPool, FixedFreePool, FixedBoundPool
 import ..Geometries.Internal: Intersection, detect_intersection, permeability_probability,
     FixedGeometry, to_inside_index, is_liminal, tortuosity_transform, IsInside,
-    stick_rate_coefficient
+    stick_rate_coefficient, iter_pools
 import ..Geometries.Internal: update_property_indices!
 
 function _update_isinside!(spin::Spin, reflection::Reflection, geometry::FixedGeometry)
@@ -721,7 +721,7 @@ function _advance_bound!(spin, pool::P, reflection::R, simulation, parts, B0s,
         pool, simulation.geometry, inside, previous_hit(reflection),
     )
     residence = _bound_residence_time(dwell_times) / parts.duration
-    bound_pools = simulation.geometry.molecular_pools.bound
+    bound_pools = iter_pools(Val(:bound), simulation.geometry)
     exchange_rates = bound_exchange(pool, simulation.geometry, inside, previous_hit(reflection)) .*
         map(bound_pool -> surface_density(
             bound_pool, simulation.geometry, inside, previous_hit(reflection),
@@ -740,7 +740,7 @@ function _advance_bound!(spin, pool::P, reflection::R, simulation, parts, B0s,
     fraction += residence
     fraction >= 1 && return nothing
     free_pool_index = _select_release_pool(dwell_times)
-    free_pool = simulation.geometry.molecular_pools.free[free_pool_index]
+    free_pool = iter_pools(Val(:free), simulation.geometry)[free_pool_index]
     spin.pool = free_pool
     spin.reflection = nothing
     inside = IsInside(spin.isinside, spin.property_indices)
@@ -804,7 +804,7 @@ function _advance_free!(spin, pool::P, inside::I, reflection::R, phit::H,
                         fraction, budget, history) where {P<:FixedFreePool, I, R, H}
     while budget > 0
         collision = detect_intersection(simulation.geometry, spin.position, new_pos, phit, spin.isinside)
-        free_pools = simulation.geometry.molecular_pools.free
+        free_pools = iter_pools(Val(:free), simulation.geometry)
         exchange_rates = free_exchange(pool, simulation.geometry, inside) .*
             map(free_pool -> volume_density(free_pool, simulation.geometry, inside), free_pools)
         exchange_fraction = _exchange_time(exchange_rates) / parts.duration
@@ -923,7 +923,7 @@ end
 
 function _adsorbed_pool(pool::P, inside::I, collision::C, simulation, timestep, diffusivity
 ) where {P<:FixedFreePool, I, C<:Intersection}
-    bound_pools = simulation.geometry.molecular_pools.bound
+    bound_pools = iter_pools(Val(:bound), simulation.geometry)
     isempty(bound_pools) && return nothing
     dwell_times = dwell_time_from_free(pool, simulation.geometry, inside, collision)
     local_volume_density = volume_density(pool, simulation.geometry, inside)
