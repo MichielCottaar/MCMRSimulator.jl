@@ -283,14 +283,21 @@ function bound_intersection_type(geometry::GroupGeometry, density)
             )
             for (index, child) in _indexed_children(geometry)
             for child_density in (_density_child(density, index),)
-            if any(
-                property_index -> begin
-                    value = first(get_value(child_density, property_index, nothing))
-                    isnothing(value) || !iszero(value)
-                end,
-                all_property_indices(child; volumes_only=true),
-            )
         )
+    )
+end
+
+function bound_intersection_type(
+    geometry::GroupGeometry, fixed_geometry, pool, property_index::Tuple,
+)
+    _merge_types(
+        _prepend_type(
+            Int,
+            bound_intersection_type(
+                child, fixed_geometry, pool, (property_index..., index),
+            ),
+        )
+        for (index, child) in _indexed_children(geometry)
     )
 end
 
@@ -483,16 +490,21 @@ function bound_intersection_type(geometry::GeometryTuple, density)
                 bound_intersection_type(child, _density_child(density, index)),
             )
             for (index, child) in _indexed_children(geometry)
-            if any(
-                property_index -> begin
-                    value = first(get_value(
-                        _density_child(density, index), property_index, nothing,
-                    ))
-                    isnothing(value) || !iszero(value)
-                end,
-                all_property_indices(child; volumes_only=true),
-            )
         )
+    )
+end
+
+function bound_intersection_type(
+    geometry::GeometryTuple, fixed_geometry, pool, property_index::Tuple,
+)
+    _merge_types(
+        _prepend_type(
+            Int,
+            bound_intersection_type(
+                child, fixed_geometry, pool, (property_index..., index),
+            ),
+        )
+        for (index, child) in _indexed_children(geometry)
     )
 end
 

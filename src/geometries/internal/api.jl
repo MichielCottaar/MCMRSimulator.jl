@@ -226,8 +226,7 @@ function bound_intersection_type(geometry::FixedGeometry)
     indices_types = Any[]
     for pool in iter_pools(Val(:bound), geometry)
         pool_indices_type = bound_intersection_type(
-            geometry.geometry,
-            Properties.select_pool_tree(geometry.surface.surface_density, pool),
+            geometry.geometry, geometry, pool, (),
         )
         pool_indices_type === Union{} && continue
         append!(indices_types, pool_indices_type isa Union ?

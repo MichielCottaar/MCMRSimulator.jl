@@ -11,6 +11,7 @@ import ...InternalBoundingBoxes: InternalBoundingBox
 import ...InternalBoundingBoxes
 import ...Properties: GeometryLeafProperties
 import ...Properties: get_value
+import .....Properties: surface_density
 import ..PhysicalGeometries: random_surface_positions, size_scale, distance_to_surface, _geometry_mesh, _mesh_result
 import ..PhysicalGeometries: inside_sampling_per_obstruction, finalise!
 import ..PhysicalGeometries: filter_bounding_box, _bounding_boxes_overlap
@@ -76,13 +77,17 @@ intersection_type(::Type{<:BaseObstruction}) = Tuple{}
 finalise!(::BaseObstruction) = nothing
 
 function bound_intersection_type(geometry::BaseObstruction, density)
-    any(
-        index -> begin
-            value = first(get_value(density, index, nothing))
-            isnothing(value) || !iszero(value)
-        end,
-        all_property_indices(geometry; volumes_only=true),
-    ) ? Union{Tuple{}} : Union{}
+    value = first(get_value(density, (), nothing))
+    isnothing(value) || !iszero(value) ? Union{Tuple{}} : Union{}
+end
+
+function bound_intersection_type(
+    ::BaseObstruction, fixed_geometry, pool, property_index::Tuple,
+)
+    maximum(
+        surface_density(pool, fixed_geometry, property_index; inside)
+        for inside in (false, true)
+    ) > 0 ? Union{Tuple{}} : Union{}
 end
 
 function surface_sampling end

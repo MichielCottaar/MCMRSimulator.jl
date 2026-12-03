@@ -89,6 +89,13 @@ bound_intersection_type(repeat::Repeat{N}, density) where {N} =
         bound_intersection_type(repeat.geometry, density),
     )
 
+bound_intersection_type(
+    repeat::Repeat{N}, fixed_geometry, pool, property_index::Tuple,
+) where {N} = Groups._prepend_type(
+    SVector{N, Int},
+    bound_intersection_type(repeat.geometry, fixed_geometry, pool, property_index),
+)
+
 Repeat(geometry::P, repeats::AbstractVector{<:Real}) where {N, P<:PhysicalGeometry{N}} =
     Repeat{N, P}(geometry, SVector{N, Float64}(repeats))
 

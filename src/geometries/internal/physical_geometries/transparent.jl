@@ -80,6 +80,12 @@ intersection_type(::Type{<:Transparent{N, P}}) where {N, P} = intersection_type(
 bound_intersection_type(wrapper::Transparent, density) =
     bound_intersection_type(child_geometry(wrapper), density)
 
+bound_intersection_type(
+    wrapper::Transparent, fixed_geometry, pool, property_index::Tuple,
+) = bound_intersection_type(
+    child_geometry(wrapper), fixed_geometry, pool, property_index,
+)
+
 struct SizeScaleOverride{N, P <: PhysicalGeometry{N}} <: Transparent{N, P}
     geometry::P
     size_scale::Float64

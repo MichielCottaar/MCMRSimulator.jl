@@ -1672,6 +1672,14 @@ end
         Union{Nothing, mr.Reflections.Reflection{GI.Intersection{Tuple{Int}, Tuple{Int}}}}
     zero_fixed_geometry = mr.fix(mr.Spheres(radius=1.))
     @test mr.Reflections.possible_reflection_types(zero_fixed_geometry) === Nothing
+
+    global_density = mr.GlobalProperties(free=[:water], bound=[:membrane])
+    globally_zero_density = mr.fix(mr.Spheres(radius=1.), global_density)
+    @test GI.bound_intersection_type(globally_zero_density) === Union{}
+    global_density.surface_density[pool=:membrane] = 1.
+    globally_bound_geometry = mr.fix(mr.Spheres(radius=1.), global_density)
+    @test GI.bound_intersection_type(globally_bound_geometry) ==
+        GI.Intersection{Tuple{Int}, Tuple{Int}}
 end
 
 @testset "projected mesh field of view" begin
