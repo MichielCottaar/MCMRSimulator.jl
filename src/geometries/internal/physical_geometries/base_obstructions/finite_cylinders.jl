@@ -16,7 +16,16 @@ number_of_leaves(::FiniteCylinder) = 3
 function all_property_indices(
     geometry::FiniteCylinder;
     volumes_only=false,
+    sub_tree=(),
 )
+    if !isempty(sub_tree)
+        surface_index = first(sub_tree)
+        (surface_index in (1, 2, 3) && length(sub_tree) == 1) ||
+            throw(ArgumentError(
+                "invalid finite-cylinder surface sub_tree: $sub_tree",
+            ))
+        return ((surface_index,),)
+    end
     volumes_only && return ((),)
     ((1,), (2,), (3,))
 end

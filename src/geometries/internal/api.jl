@@ -71,7 +71,16 @@ An index may identify a property-tree subtree, in which case all IDs below that
 path are returned.
 """
 all_geometry_ids(geometry::FixedGeometry, index::Tuple) =
-    Properties.get_all_values(geometry.surface.geometry_id, index)
+    Set{Tuple{UInt, Int}}(
+        value
+        for property_index in all_property_indices(
+            geometry.geometry; sub_tree=index,
+        )
+        for value in (first(Properties.get_value(
+            geometry.surface.geometry_id, property_index, nothing,
+        )),)
+        if !isnothing(value)
+    )
 
 function all_geometry_ids(geometry::FixedGeometry, indices::AbstractVector{<:Tuple})
     ids = Set{Tuple{UInt, Int}}()

@@ -9,7 +9,7 @@ import MCMRSimulator.Geometries.Internal:
     IsInside, isinside_fixed, maximum_relative_diffusivity
 import MCMRSimulator.Geometries.Internal.Properties:
     GeometryLeafProperties, GeometryVectorProperties, GeometryTupleProperties,
-    GeometryPoolProperties, additional_product_factor, all_property_values,
+    GeometryPoolProperties, additional_product_factor,
     select_pool_tree
 import MCMRSimulator.Geometries.Internal: inside_sampling, volume_sampling
 import MCMRSimulator.Geometries.Internal.InternalBoundingBoxes: InternalBoundingBox
@@ -1016,25 +1016,10 @@ end
         selected_b = select_pool_tree(tree, last(pools.bound))
         @test selected_a.properties[1].properties[1].value == 11.
         @test selected_b.properties[1].properties[1].value == 22.
-        @test collect(all_property_values(tree)) == [11., 22.]
-        @test collect(all_property_values(tree; pool=last(pools.bound))) == [22.]
-
-        mixed_tree = GeometryVectorProperties([
-            GeometryTupleProperties((
-                GeometryPoolProperties((11., 22.); family=:bound),
-                GeometryPoolProperties((31.,); family=:free),
-            )),
-        ])
-        @test collect(all_property_values(
-            mixed_tree;
-            pool=(free=first(pools.free), bound=last(pools.bound)),
-        )) == [22., 31.]
-
         both_tree = GeometryPoolProperties((1., 2., 3.); family=:both, free_count=1)
-        @test collect(all_property_values(both_tree; pool=first(pools.free))) == [1.]
-        @test_throws ArgumentError collect(all_property_values(
-            both_tree; pool=(free=first(pools.free), bound=first(pools.bound)),
-        ))
+        @test first(mr.Geometries.Internal.Properties.get_value(
+            both_tree, (), first(pools.free),
+        )) == 1.
     end
 
     @testset "Volume sampling weights overlapping volume densities" begin

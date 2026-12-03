@@ -359,7 +359,22 @@ struct FixedLiminalGeometry{P <: PhysicalGeometry{3}, I} <: PhysicalGeometry{3}
     end
 end
 
-function all_property_indices(geometry::FixedLiminalGeometry; volumes_only=false)
+function all_property_indices(geometry::FixedLiminalGeometry; volumes_only=false, sub_tree=())
+    if !isempty(sub_tree)
+        cell_index = first(sub_tree)
+        (cell_index isa Integer && 1 <= cell_index <= length(geometry.geometries)) ||
+            throw(ArgumentError(
+            "sub_tree cell index $cell_index is outside 1:$(length(geometry.geometries))",
+        ))
+        return (
+            tuple(cell_index, property_index...)
+            for property_index in all_property_indices(
+                geometry.geometries[cell_index];
+                volumes_only,
+                sub_tree=Base.tail(sub_tree),
+            )
+        )
+    end
     if volumes_only
         has_inside(typeof(geometry)) || return ()
         has_single_inside(typeof(geometry)) && return ((),)

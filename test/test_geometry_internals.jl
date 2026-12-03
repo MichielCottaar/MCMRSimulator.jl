@@ -45,6 +45,16 @@ const InsideViews = GI.InsideViews
           [(1,), (2,), (3, 1), (3, 2), (3, 3)]
     @test collect(GI.all_property_indices(geometry; volumes_only=true)) ==
           [(1,), (3,)]
+    @test collect(GI.all_property_indices(geometry; sub_tree=(3,))) ==
+          [(3, 1), (3, 2), (3, 3)]
+    @test collect(GI.all_property_indices(geometry; sub_tree=(3, 2))) == [(3, 2)]
+    @test collect(GI.all_property_indices(geometry; sub_tree=(1,))) == [(1,)]
+    @test isempty(collect(GI.all_property_indices(
+        geometry; volumes_only=true, sub_tree=(2,),
+    )))
+    @test_throws ArgumentError collect(GI.all_property_indices(geometry; sub_tree=(4,)))
+    @test_throws ArgumentError collect(GI.all_property_indices(geometry; sub_tree=(3, 4)))
+    @test_throws ArgumentError collect(GI.all_property_indices(geometry; sub_tree=(1, 1)))
 end
 
 @testset "surface density callback follows group indices" begin
@@ -1651,7 +1661,6 @@ end
 end
 
 get_value(properties, index) = Properties.get_value(properties, index, property_test_pool)
-const all_property_values = Properties.all_property_values
 
 @testset "reflections" begin
     Reflections = mr.Reflections
@@ -1687,26 +1696,6 @@ const all_property_values = Properties.all_property_values
 end
 
 @testset "Geometry internals" begin
-    @test collect(all_property_values(Properties.GeometryLeafProperties(1.0))) == [1.0]
-    @test collect(all_property_values(Properties.GeometryVectorProperties([1.0, 2.0]))) == [1.0, 2.0]
-    @test collect(all_property_values(
-        Properties.GeometryVectorProperties([1.0, 2.0]),
-        Properties.GeometryVectorProperties([3.0, 4.0]),
-    )) == [(1.0, 3.0), (2.0, 4.0)]
-    @test collect(all_property_values(
-        Properties.GeometryTupleProperties((1.0, 2.0)),
-        Properties.GeometryLeafProperties(3.0),
-    )) == [(1.0, 3.0), (2.0, 3.0)]
-    nested_properties = Properties.GeometryVectorProperties([
-        Properties.GeometryTupleProperties((1.0, 2.0)),
-        Properties.GeometryTupleProperties((3.0, 4.0)),
-    ])
-    @test collect(all_property_values(nested_properties)) == [1.0, 2.0, 3.0, 4.0]
-    @test_throws ArgumentError collect(all_property_values(
-        Properties.GeometryVectorProperties([1.0, 2.0]),
-        Properties.GeometryTupleProperties((3.0, 4.0)),
-    ))
-
     fixed = mr.fix([
         mr.Walls(position=0.0, permeability_surface=Inf, surface_density=0.0, dwell_time_surface=2.0),
         mr.Walls(position=1.0, permeability_surface=3.0, surface_density=2.0, dwell_time_surface=4.0),
@@ -3463,8 +3452,6 @@ end
     @test Properties.get_value(pool_properties, (2,), fixed_pools.free[1]) == (2.0, (1, 2))
     @test Properties.sum_values(pool_properties, [(1,), (2,)], fixed_pools.free[2]) == 30.0
     @test Properties.prod_values(pool_properties, [(1,), (2,)], fixed_pools.free[1]) == 2.0
-    @test Properties.get_all_values(pool_properties, (1,)) == Set([1.0, 10.0])
-    @test collect(Properties.all_property_values(pool_properties)) == [1.0, 2.0, 10.0, 20.0]
     @test_throws BoundsError Properties.get_value(
         pool_properties,
         (1,),

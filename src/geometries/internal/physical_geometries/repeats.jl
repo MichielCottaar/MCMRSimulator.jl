@@ -42,12 +42,8 @@ struct Repeat{N, P<:PhysicalGeometry{N}} <: Groups.GroupGeometry{N, Shift{N, P}}
     end
 end
 
-function all_property_indices(repeat::Repeat; volumes_only=false)
-    if volumes_only
-        has_inside(typeof(repeat)) || return ()
-        has_single_inside(typeof(repeat)) && return ((),)
-    end
-    all_property_indices(repeat.geometry; volumes_only)
+function all_property_indices(repeat::Repeat; volumes_only=false, sub_tree=())
+    all_property_indices(repeat.geometry; volumes_only, sub_tree)
 end
 
 contains_repeat(::Type{<:Repeat}) = true

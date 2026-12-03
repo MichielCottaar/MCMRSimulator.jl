@@ -12,6 +12,7 @@ import ..PhysicalGeometries: inside_sampling_per_obstruction
 import ..PhysicalGeometries: leaf_bounding_boxes, finalise!, simplify
 import ..PhysicalGeometries: filter_bounding_box, _bounding_boxes_overlap
 import ..PhysicalGeometries: number_of_leaves
+import ..PhysicalGeometries: all_property_indices
 import ..PhysicalGeometries: contains_mesh
 import ..PhysicalGeometries: filter_bounding_box_indices, geometry_from_indices
 import ..PhysicalGeometries: selection_overlaps
@@ -38,6 +39,22 @@ end
 contains_mesh(::Type{Mesh}) = true
 
 number_of_leaves(mesh::Mesh) = length(mesh.indices)
+
+function all_property_indices(mesh::Mesh; volumes_only=false, sub_tree=())
+    if isempty(sub_tree) && volumes_only
+        has_inside(typeof(mesh)) || return ()
+        has_single_inside(typeof(mesh)) && return ((),)
+    end
+
+    n_properties = mesh.first_index_of_gap - 1
+    if !isempty(sub_tree)
+        surface_index = first(sub_tree)
+        (1 <= surface_index <= n_properties && length(sub_tree) == 1) ||
+            throw(ArgumentError("invalid mesh surface sub_tree: $sub_tree"))
+        return ((surface_index,),)
+    end
+    ((index,) for index in 1:n_properties)
+end
 
 Base.show(io::IO, ::Type{Mesh}) = print(io, "Mesh")
 Base.show(io::IO, ::Mesh) = print(io, "Mesh(...)")

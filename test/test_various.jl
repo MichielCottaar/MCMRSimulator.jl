@@ -528,6 +528,7 @@ end
     @test fixed_geometry_id(fixed_group, (2,)) == geometry_ids(group[2])
     @test fixed_geometry_ids(fixed_group, (1,)) == Set([geometry_ids(group[1])])
     @test fixed_geometry_ids(fixed_group, ()) == all_geometry_ids(group)
+    @test_throws ArgumentError fixed_geometry_ids(fixed_group, (3,))
 
     fixed_obstruction = mr.fix(group[2])
     @test fixed_geometry_id(fixed_obstruction, (1,)) == geometry_ids(group[2])

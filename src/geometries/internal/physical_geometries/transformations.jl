@@ -36,12 +36,9 @@ abstract type Transformation{N, M, P<:PhysicalGeometry{M}} <: PhysicalGeometry{N
 function all_property_indices(
     transformation::Transformation;
     volumes_only=false,
+    sub_tree=(),
 )
-    if volumes_only
-        has_inside(typeof(transformation)) || return ()
-        has_single_inside(typeof(transformation)) && return ((),)
-    end
-    all_property_indices(transformation.geometry; volumes_only)
+    all_property_indices(transformation.geometry; volumes_only, sub_tree)
 end
 
 contains_mesh(::Type{<:Transformation{N, M, P}}) where {N, M, P} = contains_mesh(P)

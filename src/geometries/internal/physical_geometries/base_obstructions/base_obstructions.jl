@@ -26,7 +26,11 @@ abstract type BaseObstruction{N} <: PhysicalGeometry{N} end
 function all_property_indices(
     geometry::BaseObstruction;
     volumes_only=false,
+    sub_tree=(),
 )
+    isempty(sub_tree) || throw(ArgumentError(
+        "sub_tree $sub_tree extends beyond base obstruction $(typeof(geometry))",
+    ))
     volumes_only && !has_inside(typeof(geometry)) && return ()
     ((),)
 end

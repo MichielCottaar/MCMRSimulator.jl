@@ -19,12 +19,8 @@ import ...InsideViews: has_other
 
 abstract type Transparent{N, P <: PhysicalGeometry{N}} <: PhysicalGeometry{N} end
 
-function all_property_indices(wrapper::Transparent; volumes_only=false)
-    if volumes_only
-        has_inside(typeof(wrapper)) || return ()
-        has_single_inside(typeof(wrapper)) && return ((),)
-    end
-    all_property_indices(wrapper.geometry; volumes_only)
+function all_property_indices(wrapper::Transparent; volumes_only=false, sub_tree=())
+    all_property_indices(wrapper.geometry; volumes_only, sub_tree)
 end
 
 contains_mesh(::Type{<:Transparent{N, P}}) where {N, P} = contains_mesh(P)

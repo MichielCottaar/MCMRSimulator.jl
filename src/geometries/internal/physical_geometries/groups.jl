@@ -24,7 +24,22 @@ import ....BoundingBoxes: BoundingBoxNotSupported
 
 abstract type GroupGeometry{N, P} <: PhysicalGeometry{N} end
 
-function all_property_indices(group::GroupGeometry; volumes_only=false)
+function all_property_indices(group::GroupGeometry; volumes_only=false, sub_tree=())
+    if !isempty(sub_tree)
+        child_index = first(sub_tree)
+        for (index, child) in _indexed_children(group)
+            index == child_index || continue
+            return (
+                tuple(index, property_index...)
+                for property_index in all_property_indices(
+                    child; volumes_only, sub_tree=Base.tail(sub_tree),
+                )
+            )
+        end
+        throw(ArgumentError(
+            "sub_tree index $child_index is not a child of $(typeof(group))",
+        ))
+    end
     if volumes_only
         has_inside(typeof(group)) || return ()
         has_single_inside(typeof(group)) && return ((),)
