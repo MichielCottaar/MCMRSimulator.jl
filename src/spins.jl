@@ -31,7 +31,6 @@ import ..Geometries.Internal:
 import ..Geometries.User: LiminalGeometry
 import ..Geometries.User.Obstructions: ObstructionGroup, IndexedObstruction
 import ..Methods: get_time, norm_angle
-import ..MolecularPoolsConfig: pool_state_type
 import ..Properties: FixedPool, FixedFreePool, FixedBoundPool
 
 const MAX_EMPTY_SPIN_SAMPLING_ATTEMPTS = 100
@@ -428,6 +427,18 @@ end
 
 spin_type(geometry::FixedGeometry, nsequences::Integer=1) = spin_type(geometry, Val(nsequences))
 
+function _pool_state_type(geometry::FixedGeometry)
+    free_count = isnothing(geometry.free_parameter_tables) ?
+        0 : length(geometry.free_parameter_tables.pool_names)
+    bound_count = isnothing(geometry.bound_parameter_tables) ?
+        0 : length(geometry.bound_parameter_tables.pool_names)
+    pool_types = (
+        (FixedFreePool{index} for index in 1:free_count)...,
+        (FixedBoundPool{index} for index in 1:bound_count)...,
+    )
+    isempty(pool_types) ? Nothing : Core.apply_type(Union, pool_types...)
+end
+
 function spin_type(geometry::FixedGeometry, ::Val{N}) where {N}
     Spin{
         N,
@@ -435,7 +446,7 @@ function spin_type(geometry::FixedGeometry, ::Val{N}) where {N}
         possible_reflection_types(geometry),
         inside_cache_type(geometry),
         property_cache_type(geometry),
-        pool_state_type(geometry.molecular_pools),
+        _pool_state_type(geometry),
     }
 end
 
