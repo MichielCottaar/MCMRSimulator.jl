@@ -1636,6 +1636,9 @@ end
     @test intersection_type(Mesh) == Tuple{Int}
     @test intersection_type(GeometryVector{3, sphere_type}) == Tuple{Int}
     @test intersection_type(Repeat{3, sphere_type}) == Tuple{SVector{3, Int}}
+    @test sprint(show, Repeat) == "Repeat"
+    @test sprint(show, Repeat{3}) !== ""
+    @test sprint(show, Repeat{3, sphere_type}) == "Repeat{Round{3}}"
     @test intersection_type(Shift{3, sphere_type}) == Tuple{}
     @test intersection_type(SizeScaleOverride{3, sphere_type}) == Tuple{}
     @test intersection_type(GeometryTuple{3, Tuple{BaseObstructions.Sphere, Mesh}}) == Union{Tuple{Int}, Tuple{Int, Int}}

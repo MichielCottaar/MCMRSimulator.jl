@@ -70,10 +70,11 @@ leaf_bounding_boxes(::Repeat; inside=false) = throw(BoundingBoxNotSupported(
 get_intersection_params_requires_inside(::Type{<:Repeat{N, P}}) where {N, P} =
     get_intersection_params_requires_inside(P)
 
-function Base.show(io::IO, ::Type{T}) where {T <: Repeat}
-    T isa UnionAll && return print(io, nameof(T))
+Base.show(io::IO, ::Type{Repeat}) = print(io, nameof(Repeat))
+
+function Base.show(io::IO, ::Type{Repeat{N, P}}) where {N, P}
     print(io, "Repeat{")
-    show(io, T.parameters[end])
+    show(io, P)
     print(io, "}")
 end
 
