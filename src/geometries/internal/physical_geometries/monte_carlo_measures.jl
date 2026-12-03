@@ -141,14 +141,17 @@ function estimate_surface(
         current_density *= 10
     end
 
-    weights = fill(inv(current_density), length(positions))
+    # Surface positions are sampled independently from both sides, each at
+    # `current_density`, so the total sampling density is twice that value.
+    sample_density = 2 * current_density
+    weights = fill(inv(sample_density), length(positions))
     SurfaceEstimate(
-        length(positions) * inv(current_density),
+        length(positions) * inv(sample_density),
         positions,
         normals,
         indices,
         weights,
-        current_density,
+        sample_density,
         outer,
     )
 end

@@ -2610,6 +2610,7 @@ end
         @test length(surface.positions) == length(surface.normals)
         @test length(surface.positions) == length(surface.indices)
         @test length(surface.positions) == length(surface.weights)
+        @test surface.area ≈ sum(surface.weights)
 
         cylinder = BaseObstructions.FiniteCylinder(
             SVector(0., 0., 0.), SVector(0., 0., 2.), 1.,
