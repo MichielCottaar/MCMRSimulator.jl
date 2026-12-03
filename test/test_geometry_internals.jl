@@ -16,16 +16,44 @@ const Mesh = Meshes.Mesh
 const IntersectionGrid = GI.PhysicalGeometries.GridDispatch.IntersectionGrid
 const Grid = GI.PhysicalGeometries.Grids.Grid
 
-@testset "Optional components in vector properties" begin
-    optional = SVector{3, Union{Nothing, Float64}}(2., nothing, 4.)
-    @test GI.Properties._combine_optional_components(
-        SVector(3., 5., 7.), optional, +,
-    ) == SVector(5., 5., 11.)
-    @test GI.Properties._combine_optional_components(
-        SVector(3., 5., 7.), optional, *,
-    ) == SVector(6., 5., 28.)
-    @test GI._replace_optional_components(SVector(3., 5., 7.), optional) ==
-          SVector(2., 5., 4.)
+@testset "Partially configured group exchange properties" begin
+    geometry = mr.Spheres(radius=1.)
+    geometry.free_exchange[(:a, :b)] = 2.
+    geometry.bound_exchange[(:membrane, :protein)] = 4.
+    geometry.dwell_time[(:a, :membrane)] = 3.
+    geometry.dwell_time[(:b, :protein)] = 5.
+
+    properties = mr.GlobalProperties(
+        free=[:a, :b, :c], bound=[:membrane, :protein, :other],
+    )
+    fixed = mr.fix(geometry, properties)
+    inside = GI.IsInside(SVector{1, Tuple{Int}}(((1,),)))
+    collision = GI.Intersection(
+        0.5, (1,), (1,), SVector(1., 0., 0.), false, false,
+    )
+
+    @test mr.free_exchange(mr.FixedFreePool{1}(), fixed, inside) ==
+          SVector(0., 2., 0.)
+    @test mr.free_exchange(mr.FixedFreePool{2}(), fixed, inside) ==
+          SVector(2., 0., 0.)
+    @test mr.free_exchange(mr.FixedFreePool{3}(), fixed, inside) ==
+          SVector(0., 0., 0.)
+
+    @test mr.bound_exchange(
+        mr.FixedBoundPool{1}(), fixed, inside, collision,
+    ) == SVector(0., 4., 0.)
+    @test mr.bound_exchange(
+        mr.FixedBoundPool{3}(), fixed, inside, collision,
+    ) == SVector(0., 0., 0.)
+    @test mr.dwell_time_from_free(
+        mr.FixedFreePool{1}(), fixed, inside, collision,
+    ) == SVector(3., 0., 0.)
+    @test mr.dwell_time_from_bound(
+        mr.FixedBoundPool{1}(), fixed, inside, collision,
+    ) == SVector(3., 0., 0.)
+    @test mr.dwell_time_from_bound(
+        mr.FixedBoundPool{2}(), fixed, inside, collision,
+    ) == SVector(0., 5., 0.)
 end
 
 finalised_grid(geometry; kwargs...) = begin
