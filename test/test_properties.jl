@@ -244,8 +244,8 @@ end
         [(:neuron, :axon, 1), (:neuron, :soma, 1)],
         [(:neuron, :axon, 1), (:neuron, :soma, 1)],
     )
-    @test tables.free.pool_names == (:water, :csf)
-    @test tables.bound.pool_names == (:membrane,)
+    @test tables.free.pool_names == SVector(:water, :csf)
+    @test tables.bound.pool_names == SVector(:membrane)
     axon_volume_index = tables.free.volume_indices[(:neuron, :axon, 1)]
     soma_volume_index = tables.free.volume_indices[(:neuron, :soma, 1)]
     @test axon_volume_index != soma_volume_index
@@ -1067,6 +1067,7 @@ end
         global_density = 0.2
         box = mr.BoundingBox(5.)
         cell_radius = 1.
+        Random.seed!(12345)
         geometry = fix(mr.LiminalGeometry(
             geometries=[(1., mr.Spheres(radius=cell_radius, volume_density=3.))],
             extracellular_fraction=extracellular_fraction,
