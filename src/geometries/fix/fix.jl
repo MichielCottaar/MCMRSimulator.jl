@@ -30,14 +30,6 @@ _parameter_table(tables, family) = getproperty(tables, family)
 function fix(
     geometry::FixedGeometry,
     properties::GlobalProperties=GlobalProperties();
-    diffusivity=3.,
-    R1=0.,
-    R2=0.,
-    off_resonance=0.,
-    permeability=nothing,
-    dwell_time=nothing,
-    surface_relaxivity=nothing,
-    surface_density=nothing,
     debug=false,
 )
     debug isa Bool || throw(ArgumentError("debug must be a Bool"))
@@ -47,11 +39,6 @@ function fix(
     properties isa GlobalProperties || throw(ArgumentError(
         "cannot attach GlobalProperties to an already fixed geometry; pass the original geometry",
     ))
-    ((isnothing(permeability) || permeability == 0.) &&
-     (isnothing(dwell_time) || dwell_time == 0.) &&
-     (isnothing(surface_relaxivity) || surface_relaxivity == 0.) &&
-     (isnothing(surface_density) || surface_density == 0.)) ||
-        throw(ArgumentError("cannot apply fix keywords to an already fixed geometry"))
     geometry
 end
 
@@ -74,7 +61,6 @@ function fix(
     collection::LiminalGeometry,
     tables::NamedTuple;
     debug=false,
-    kwargs...,
 )
     debug isa Bool || throw(ArgumentError("debug must be a Bool"))
     debug && any(geometry isa FixedGeometry for (_, geometry) in collection.geometries) &&
@@ -83,7 +69,7 @@ function fix(
         ))
     fixed = [
         geometry isa FixedGeometry ? geometry :
-            fix(geometry, tables; debug, kwargs...)
+            fix(geometry, tables; debug)
         for (_, geometry) in collection.geometries
     ]
     for geometry in fixed
@@ -115,27 +101,19 @@ function fix(
     )
 end
 
-function fix(group::BendyCylinder, tables::NamedTuple; kwargs...)
-    fix(Mesh(group), tables; kwargs...)
+function fix(group::BendyCylinder, tables::NamedTuple; debug=false)
+    fix(Mesh(group), tables; debug)
 end
 
 fix(
     obstruction::IndexedObstruction,
     tables::NamedTuple;
-    kwargs...,
-) = fix(ObstructionGroup(obstruction.data, obstruction.index:obstruction.index), tables; kwargs...)
+    debug=false,
+) = fix(ObstructionGroup(obstruction.data, obstruction.index:obstruction.index), tables; debug)
 
 function fix(
     group::ObstructionGroup,
     tables::NamedTuple;
-    diffusivity=3.,
-    R1=0.,
-    R2=0.,
-    off_resonance=0.,
-    permeability=nothing,
-    dwell_time=nothing,
-    surface_relaxivity=nothing,
-    surface_density=nothing,
     debug=false,
 )
     debug isa Bool || throw(ArgumentError("debug must be a Bool"))
@@ -145,8 +123,7 @@ function fix(
     end
     if isempty(group)
         return fix(
-            ObstructionGroup[], tables; diffusivity, R1, R2,
-            off_resonance, permeability, dwell_time, surface_relaxivity, surface_density, debug,
+            ObstructionGroup[], tables; debug,
         )
     end
     base_geometry = fix_base_geometry(group)
@@ -192,14 +169,6 @@ end
 function fix(
     geometries::AbstractVector,
     tables::NamedTuple;
-    diffusivity=3.,
-    R1=0.,
-    R2=0.,
-    off_resonance=0.,
-    permeability=nothing,
-    dwell_time=nothing,
-    surface_relaxivity=nothing,
-    surface_density=nothing,
     debug=false,
 )
     debug isa Bool || throw(ArgumentError("debug must be a Bool"))
@@ -235,8 +204,7 @@ function fix(
 
     fixed = [
         geometry isa FixedGeometry ? geometry : fix(
-            geometry, tables;
-            permeability, dwell_time, surface_relaxivity, surface_density, debug,
+            geometry, tables; debug,
         )
         for geometry in geometries
     ]
@@ -263,8 +231,8 @@ end
 fix(
     geometry::Tuple,
     tables::NamedTuple;
-    kwargs...,
-) = fix(collect(geometry), tables; kwargs...)
+    debug=false,
+) = fix(collect(geometry), tables; debug)
 
 function _append_global_labels!(volume_labels, surface_labels, geometry)
     if geometry isa LiminalGeometry
@@ -294,7 +262,7 @@ function _append_global_labels!(volume_labels, surface_labels, geometry)
     nothing
 end
 
-function fix(geometry, properties::GlobalProperties=GlobalProperties(); debug=false, kwargs...)
+function fix(geometry, properties::GlobalProperties=GlobalProperties(); debug=false)
     if geometry isa FixedGeometry
         return geometry
     end
@@ -303,9 +271,7 @@ function fix(geometry, properties::GlobalProperties=GlobalProperties(); debug=fa
     _append_global_labels!(volume_labels, surface_labels, geometry)
     tables = build_global_parameter_tables(properties, volume_labels, surface_labels)
 
-    fixed = fix(
-        geometry, tables; debug, kwargs...,
-    )
+    fixed = fix(geometry, tables; debug)
     FixedGeometry(
         fixed.geometry,
         fixed.volume,
