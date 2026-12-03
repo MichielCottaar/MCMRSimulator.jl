@@ -3,7 +3,7 @@
 import StaticArrays: SVector, SMatrix
 import LinearAlgebra: I, norm, ⋅
 import Bessels: besseli0x
-import ....MolecularPoolsConfig: FixedMolecularPools, FixedPool, FixedFreePool, FixedBoundPool
+import ....MolecularPoolsConfig: FixedPool, FixedFreePool, FixedBoundPool
 import ....Properties: Property, accumulate_volume, is_volume_property, is_surface_property,
     for_free_pool, for_bound_pool, gap_value, volume_density, diffusivity,
     permeability, surface_density, surface_relaxivity, dwell_time_from_free,
@@ -46,20 +46,17 @@ geometry queries. `free_parameter_tables` and `bound_parameter_tables` hold the
 corresponding pool-family tables when the geometry was fixed with
 `GlobalProperties`; otherwise they are `nothing`.
 """
-struct FixedGeometry{G <: PhysicalGeometry{3}, V, S, O, M <: FixedMolecularPools, TF, TB}
+struct FixedGeometry{G <: PhysicalGeometry{3}, V, S, O, TF, TB}
     geometry::G
     volume::V
     surface::S
     susceptibility::O
-    molecular_pools::M
     free_parameter_tables::TF
     bound_parameter_tables::TB
 end
 
-FixedGeometry(geometry, volume, surface, susceptibility, molecular_pools) =
-    FixedGeometry(
-        geometry, volume, surface, susceptibility, molecular_pools, nothing, nothing,
-    )
+FixedGeometry(geometry, volume, surface, susceptibility) =
+    FixedGeometry(geometry, volume, surface, susceptibility, nothing, nothing)
 
 """
     all_geometry_ids(fixed_geometry, index::Tuple)
