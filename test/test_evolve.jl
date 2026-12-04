@@ -82,11 +82,6 @@ end
         mr.Geometries.Internal.IsInside(nothing), collision,
     ) == 2.
     @test !hasproperty(simulation, :diffusivity)
-
-    @test mr.Simulation([], geometry=simulation.geometry, verbose=false).geometry === simulation.geometry
-    @test mr.Simulation(
-        [], geometry=simulation.geometry, properties=properties, verbose=false,
-    ).geometry.free_parameter_tables.pool_names == [:water, :slow]
 end
 
 @testset "Local diffusivity scales free displacement" begin
@@ -168,7 +163,6 @@ end
     end
 
     @testset "Spin pool identity is preserved and constrained" begin
-        fixed = mr.fix(mr.Spheres(radius=1.))
         free_pool = mr.FixedFreePool{1}()
         bound_pool = mr.FixedBoundPool{1}()
         @test isnothing(mr.Spin().pool)
@@ -178,7 +172,9 @@ end
         @test mr.Spin(spin, 1).pool === free_pool
         @test mr.get_sequence(mr.Spin(spin, 1), 1).pool === free_pool
 
-        simulation = mr.Simulation([], geometry=fixed, diffusivity=1., verbose=false)
+        simulation = mr.Simulation(
+            [], geometry=mr.Spheres(radius=1.), diffusivity=1., verbose=false,
+        )
         @test !hasproperty(simulation, :diffusivity)
         unconstrained = mr.Spin(nsequences=0, position=[0., 0., 0.])
         constrained_free = only(mr.Simulations._constrain_snapshot(
@@ -234,8 +230,9 @@ end
         free_pools = mr.GlobalProperties(free=[:a, :b], bound=Symbol[])
         free_pools.free_exchange[pool=:a, target_pool=:b] = rate
         free_pools.free_exchange[pool=:b, target_pool=:a] = rate
-        free_geometry = mr.fix([], free_pools)
-        free_simulation = mr.Simulation([], geometry=free_geometry, timestep=duration, verbose=false)
+        free_simulation = mr.Simulation(
+            [], properties=free_pools, timestep=duration, verbose=false,
+        )
         initial_free_pool = mr.FixedFreePool{1}()
         Random.seed!(9821)
         free_spins = mr.Simulations._constrain_snapshot(mr.Snapshot([
@@ -256,9 +253,8 @@ end
         unequal_free_pools.volume_density[pool=:b] = target_density
         unequal_free_pools.free_exchange[pool=:a, target_pool=:b] = rate
         unequal_free_pools.free_exchange[pool=:b, target_pool=:a] = rate
-        unequal_free_geometry = mr.fix([], unequal_free_pools)
         unequal_free_simulation = mr.Simulation(
-            [], geometry=unequal_free_geometry, timestep=duration, verbose=false,
+            [], properties=unequal_free_pools, timestep=duration, verbose=false,
         )
         source_free_pool = mr.FixedFreePool{1}()
         unequal_free_spins = mr.Simulations._constrain_snapshot(mr.Snapshot([
@@ -292,8 +288,9 @@ end
         immobile_properties.diffusivity[pool=:b] = 0.
         immobile_properties.free_exchange[pool=:a, target_pool=:b] = rate
         immobile_properties.free_exchange[pool=:b, target_pool=:a] = rate
-        immobile_geometry = mr.fix([], immobile_properties)
-        immobile_simulation = mr.Simulation([], geometry=immobile_geometry, timestep=duration, verbose=false)
+        immobile_simulation = mr.Simulation(
+            [], properties=immobile_properties, timestep=duration, verbose=false,
+        )
         immobile = only(mr.Simulations._constrain_snapshot(mr.Snapshot([
             mr.Spin(nsequences=0, pool=mr.FixedFreePool{1}(), rng=mr.FixedXoshiro(7)),
         ]), immobile_simulation))
@@ -306,9 +303,11 @@ end
         bound_pools.surface_density[pool=:b] = 1.
         bound_pools.bound_exchange[pool=:a, target_pool=:b] = rate
         bound_pools.bound_exchange[pool=:b, target_pool=:a] = rate
-        bound_geometry = mr.fix(mr.Spheres(radius=1.), bound_pools)
-        bound_simulation = mr.Simulation([], geometry=bound_geometry, timestep=duration, verbose=false)
-        samples = mr.spin_sampling(bound_geometry, mr.BoundingBox(2.), 10.)
+        bound_simulation = mr.Simulation(
+            [], geometry=mr.Spheres(radius=1.), properties=bound_pools,
+            timestep=duration, verbose=false,
+        )
+        samples = mr.spin_sampling(bound_simulation.geometry, mr.BoundingBox(2.), 10.)
         initial_bound = first(filter(spin -> spin.pool isa mr.FixedBoundPool{1}, samples))
         bound_spins = [deepcopy(initial_bound) for _ in 1:nspins]
         for spin in bound_spins
@@ -324,12 +323,12 @@ end
         unequal_bound_pools.surface_density[pool=:b] = target_surface_density
         unequal_bound_pools.bound_exchange[pool=:a, target_pool=:b] = rate
         unequal_bound_pools.bound_exchange[pool=:b, target_pool=:a] = rate
-        unequal_bound_geometry = mr.fix(mr.Spheres(radius=1.), unequal_bound_pools)
         unequal_bound_simulation = mr.Simulation(
-            [], geometry=unequal_bound_geometry, timestep=duration, verbose=false,
+            [], geometry=mr.Spheres(radius=1.), properties=unequal_bound_pools,
+            timestep=duration, verbose=false,
         )
         unequal_bound_samples = mr.spin_sampling(
-            unequal_bound_geometry, mr.BoundingBox(2.), 10.,
+            unequal_bound_simulation.geometry, mr.BoundingBox(2.), 10.,
         )
         initial_unequal_bound = first(filter(
             spin -> spin.pool isa mr.FixedBoundPool{1}, unequal_bound_samples,
@@ -559,10 +558,11 @@ end
         end
     end
     @testset "Liminal extracellular encounters" begin
-        geometry = mr.fix(mr.LiminalGeometry(
+        user_geometry = mr.LiminalGeometry(
             geometries=[(1., mr.Spheres(radius=1., permeability=Inf))],
             extracellular_fraction=0.2,
-        ))
+        )
+        geometry = mr.fix(user_geometry)
         internal = mr.Geometries.Internal
         Random.seed!(1234)
         collision = internal.detect_intersection(
@@ -574,7 +574,9 @@ end
         @test 0 < collision.distance < 1
         @test !collision.inside
 
-        simulation = mr.Simulation([], geometry=geometry, diffusivity=0.1, timestep=0.2)
+        simulation = mr.Simulation(
+            [], geometry=user_geometry, diffusivity=0.1, timestep=0.2,
+        )
         sampling = mr.spin_sampling(geometry, mr.BoundingBox(2.), 1.)
         @test any(isempty, getfield.(sampling, :isinside))
         @test any(!isempty, getfield.(sampling, :isinside))
@@ -698,10 +700,11 @@ end
         internal = mr.Geometries.Internal
         child = mr.Spheres(radius=1., permeability=Inf)
 
-        no_extracellular = mr.fix(mr.LiminalGeometry(
+        no_extracellular_geometry = mr.LiminalGeometry(
             geometries=[(1., child)],
             extracellular_fraction=0.,
-        ))
+        )
+        no_extracellular = mr.fix(no_extracellular_geometry)
         @test internal.inverse_mean_free_path(
             no_extracellular.geometry, SA[1., 0., 0.],
         ) == Inf
@@ -714,7 +717,7 @@ end
         @test zero_distance_collision.distance == 0.
 
         no_extracellular_simulation = mr.Simulation(
-            [], geometry=no_extracellular, diffusivity=0.1, timestep=0.2,
+            [], geometry=no_extracellular_geometry, diffusivity=0.1, timestep=0.2,
         )
         Random.seed!(1234)
         no_extracellular_snapshot = mr.Snapshot(100, no_extracellular_simulation)
@@ -728,10 +731,11 @@ end
             @test all(!isempty(spin.isinside) for spin in no_extracellular_snapshot.spins)
         end
 
-        all_extracellular = mr.fix(mr.LiminalGeometry(
+        all_extracellular_geometry = mr.LiminalGeometry(
             geometries=[(1., child)],
             extracellular_fraction=1.,
-        ))
+        )
+        all_extracellular = mr.fix(all_extracellular_geometry)
         @test internal.inverse_mean_free_path(
             all_extracellular.geometry, SA[1., 0., 0.],
         ) == 0.
@@ -742,7 +746,7 @@ end
         ) === nothing
 
         all_extracellular_simulation = mr.Simulation(
-            [], geometry=all_extracellular, diffusivity=0.1, timestep=0.2,
+            [], geometry=all_extracellular_geometry, diffusivity=0.1, timestep=0.2,
         )
         @test all_extracellular_simulation.geometry.free_parameter_tables.extracellular[1].diffusivity == 0.1
         free_simulation = mr.Simulation([], diffusivity=0.1, timestep=0.2)
@@ -759,10 +763,10 @@ end
         @test mr.position.(liminal_evolved.spins) ≈ mr.position.(free_evolved.spins)
     end
     @testset "Fallback bounding box for unsupported geometry" begin
-        liminal = mr.fix(mr.LiminalGeometry(
+        liminal = mr.LiminalGeometry(
             geometries=[(1., mr.Spheres(radius=1.))],
             extracellular_fraction=0.2,
-        ))
+        )
         simulation = mr.Simulation([], geometry=liminal, diffusivity=0.)
         snapshot = mr.Snapshot(1000, simulation)
         @test length(snapshot) == 1000

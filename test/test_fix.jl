@@ -190,7 +190,6 @@ end
     @test !mr.DebugCounters.debug_mode(default_simulation.geometry.geometry)
 
     @test_throws ArgumentError fix(fixed_grid; debug=true)
-    @test_throws ArgumentError mr.Simulation([], geometry=fixed_grid, debug=true)
     @test_throws ArgumentError fix([fixed_grid])
     @test_throws ArgumentError fix([fixed_grid]; debug=true)
     fixed_liminal = mr.LiminalGeometry(

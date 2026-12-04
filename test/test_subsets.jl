@@ -17,8 +17,7 @@ end
         free=[:water, :solute],
         bound=[:membrane],
     )
-    fixed = mr.fix([], properties)
-    simulation = mr.Simulation([], geometry=fixed)
+    simulation = mr.Simulation([], properties=properties)
     spins = mr.Spin{0}[]
     append!(spins, (
         mr.Spin(nsequences=0, pool=mr.FixedFreePool{1}()),
