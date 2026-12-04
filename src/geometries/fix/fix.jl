@@ -27,21 +27,6 @@ import .FixSusceptibility: fix_susceptibility
 
 _parameter_table(tables, family) = getproperty(tables, family)
 
-function fix(
-    geometry::FixedGeometry,
-    properties::GlobalProperties=GlobalProperties();
-    debug=false,
-)
-    debug isa Bool || throw(ArgumentError("debug must be a Bool"))
-    debug && throw(ArgumentError(
-        "cannot enable debug for an already fixed geometry; pass the original geometry to fix instead",
-    ))
-    properties isa GlobalProperties || throw(ArgumentError(
-        "cannot attach GlobalProperties to an already fixed geometry; pass the original geometry",
-    ))
-    geometry
-end
-
 function _merge_vector_properties(fixed, field_name::Symbol, category::Symbol, tables)
     first_properties = getproperty(first(fixed), field_name)
     fields = propertynames(first_properties)
