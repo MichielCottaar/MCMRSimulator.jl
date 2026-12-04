@@ -3519,6 +3519,24 @@ end
     @test Properties.get_value(pool_properties, (2,), free_pool_1) == (2.0, (1, 2))
     @test Properties.sum_values(pool_properties, [(1,), (2,)], free_pool_2) == 30.0
     @test Properties.prod_values(pool_properties, [(1,), (2,)], free_pool_1) == 2.0
+    optional_vector_type = SVector{2, Union{Nothing, Float64}}
+    optional_vector_properties = Properties.GeometryVectorProperties{optional_vector_type,
+        Properties.GeometryLeafProperties{optional_vector_type}}([
+            Properties.GeometryLeafProperties{optional_vector_type}(
+                optional_vector_type(1., nothing),
+            ),
+            Properties.GeometryLeafProperties{optional_vector_type}(
+                optional_vector_type(nothing, 3.),
+            ),
+        ])
+    @test Properties.sum_values(optional_vector_properties, [(1,), (2,)], free_pool_1) ==
+          SVector(1., 3.)
+    @test Properties.prod_values(optional_vector_properties, [(1,), (2,)], free_pool_1) ==
+          SVector(1., 3.)
+    @test Properties.sum_values(optional_vector_properties, Tuple[], free_pool_1) ==
+          SVector(0., 0.)
+    @test Properties.prod_values(optional_vector_properties, Tuple[], free_pool_1) ==
+          SVector(1., 1.)
     @test_throws BoundsError Properties.get_value(
         pool_properties,
         (1,),

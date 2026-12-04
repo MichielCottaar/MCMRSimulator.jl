@@ -2,6 +2,7 @@
 module Properties
 
 import ....Properties: FixedPool, FixedFreePool, FixedBoundPool, pool_index
+import StaticArrays: SVector
 
 export select_pool_tree
 
@@ -146,6 +147,17 @@ function get_value(properties::GeometryProperties, index::Tuple, pool::Union{Not
 end
 
 """Combine each distinct property-tree leaf once for the requested pool."""
+_identity_value(::typeof(+), ::Type{T}) where {T} = zero(T)
+_identity_value(::typeof(*), ::Type{T}) where {T} = one(T)
+_identity_value(::typeof(+), ::Type{Union{Nothing, T}}) where {T} =
+    _identity_value(+, T)
+_identity_value(::typeof(*), ::Type{Union{Nothing, T}}) where {T} =
+    _identity_value(*, T)
+_identity_value(::typeof(+), ::Type{SVector{N, T}}) where {N, T} =
+    SVector{N}(ntuple(_ -> _identity_value(+, T), N))
+_identity_value(::typeof(*), ::Type{SVector{N, T}}) where {N, T} =
+    SVector{N}(ntuple(_ -> _identity_value(*, T), N))
+
 function _combine_values(combine, initial, properties::GeometryProperties, indices, pool::Union{Nothing, FixedPool})
     total = initial
     previous = nothing
@@ -168,7 +180,7 @@ function _combine_values(combine, initial, properties::GeometryProperties, indic
 end
 
 sum_values(properties::GeometryProperties, indices, pool::Union{Nothing, FixedPool}) =
-    _combine_values(+, zero(eltype(properties)), properties, indices, pool)
+    _combine_values(+, _identity_value(+, eltype(properties)), properties, indices, pool)
 
 """
     additional_product_factor(properties, hit_volume, already_inside, to_property_index)
@@ -191,9 +203,9 @@ function additional_product_factor(
     pool::Union{Nothing, FixedPool},
 )
     property_index = to_property_index(hit_volume)
-    isnothing(property_index) && return one(eltype(properties))
+    isnothing(property_index) && return _identity_value(*, eltype(properties))
     value, consumed = get_value(properties, property_index, pool)
-    isnothing(value) && return one(eltype(properties))
+    isnothing(value) && return _identity_value(*, eltype(properties))
     inside_hit_volume = false
     for other_index in already_inside
         if other_index == hit_volume
@@ -203,12 +215,12 @@ function additional_product_factor(
         other_property_index = to_property_index(other_index)
         isnothing(other_property_index) && continue
         _, other_consumed = get_value(properties, other_property_index, pool)
-        consumed == other_consumed && return one(value)
+        consumed == other_consumed && return _identity_value(*, typeof(value))
     end
     inside_hit_volume ? inv(value) : value
 end
 
 prod_values(properties::GeometryProperties, indices, pool::Union{Nothing, FixedPool}) =
-    _combine_values(*, one(eltype(properties)), properties, indices, pool)
+    _combine_values(*, _identity_value(*, eltype(properties)), properties, indices, pool)
 
 end
