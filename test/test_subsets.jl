@@ -48,7 +48,7 @@ end
     @test all(all(mr.position(spin) .>= box.lower) && all(mr.position(spin) .<= box.upper) for spin in snapshot)
 end
 @testset "In repeated walled environment with surface density some spins are bound" begin
-    geometry = mr.Walls(position=0., repeats=1., surface_density=1., dwell_time=1.)
+    geometry = mr.Walls(position=0., repeats=1., surface_density=0.5, dwell_time=1.)
     sim = mr.Simulation([], geometry=geometry)
     snapshot = mr.Snapshot(100000, sim)
     @test length(mr.get_subset(snapshot, sim)) == 100000
@@ -161,7 +161,7 @@ end
 end
 
 @testset "Test multiple geometries" begin
-    geometry = [mr.Spheres(position=[0., 0., 0.], radius=1.), mr.Walls(position=[0., 1.2], surface_density=1., dwell_time=1.)]
+    geometry = [mr.Spheres(position=[0., 0., 0.], radius=1.), mr.Walls(position=[0., 1.2], surface_density=0.5, dwell_time=1.)]
     sim = mr.Simulation([], geometry=geometry)
     N = 100000
     snapshot = mr.Snapshot(N, sim, 1.5)
