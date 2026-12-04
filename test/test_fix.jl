@@ -177,7 +177,7 @@ end
     @test_throws MethodError fix(
         group; dwell_time=4.0, surface_relaxivity=5.0, surface_density=6.0,
     )
-    @test fix(fixed) === fixed
+    @test_throws ArgumentError fix(fixed)
 
     grid_group = mr.Spheres(radius=1.0, grid_resolution=0.5)
     fixed_grid = fix(grid_group; debug=true)
