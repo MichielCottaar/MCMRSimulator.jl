@@ -7,7 +7,7 @@ module Properties
 
 import StaticArrays: SVector
 
-export GlobalProperties, GlobalParameterTables, build_global_parameter_tables
+export GlobalProperties, GlobalParameterTables, build_global_parameter_tables, pool_index
 
 """
     {property}(fixed_pool)
@@ -137,6 +137,9 @@ const _global_exchange_pool_families = (
 
 """Common parent to identify individual pools in a way transparent to the Julia compiler; `I` is the pool index."""
 abstract type FixedPool{I} end
+
+"""Return the family-local index of a fixed pool."""
+pool_index(::FixedPool{I}) where {I} = I
 
 """Immutable free-pool data whose local index is encoded in its type."""
 struct FixedFreePool{I} <: FixedPool{I} end

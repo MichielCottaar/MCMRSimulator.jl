@@ -16,6 +16,13 @@ import MCMRSimulator.Geometries.Internal.InternalBoundingBoxes: InternalBounding
 import MCMRSimulator.Geometries.User.Obstructions.Fields: value_for_pool
 import MCMRSimulator.Geometries.Internal.Properties: GeometryPoolProperties
 const property_test_pool = mr.FixedFreePool{1}()
+
+@testset "Fixed pool indices" begin
+    @test mr.pool_index(mr.FixedFreePool{1}()) == 1
+    @test mr.pool_index(mr.FixedFreePool{2}()) == 2
+    @test mr.pool_index(mr.FixedBoundPool{1}()) == 1
+    @test mr.pool_index(mr.FixedBoundPool{2}()) == 2
+end
 get_value(properties, index) = mr.Geometries.Internal.Properties.get_value(properties, index, property_test_pool)
 inside_for_property(geometry, state) = state isa IsInside ? state :
     isinside_fixed(geometry, SVector{3, Float64}(state))

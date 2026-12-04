@@ -389,8 +389,8 @@ end
         equilibrium_weights = Dict(
             :free_a => 0.8,
             :free_b => 1.9,
-            :bound_a => 1.3 * surface_to_volume,
-            :bound_b => 2.7 * surface_to_volume,
+            :bound_a => 2 * 1.3 * surface_to_volume,
+            :bound_b => 2 * 2.7 * surface_to_volume,
         )
         total_weight = sum(values(equilibrium_weights))
         equilibrium_fractions = Dict(

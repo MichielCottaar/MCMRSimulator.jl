@@ -4,6 +4,7 @@ import StaticArrays: SVector, SMatrix
 import LinearAlgebra: I, norm, ⋅
 import Bessels: besseli0x
 import ....Properties: FixedPool, FixedFreePool, FixedBoundPool
+import ....Properties: pool_index
 import ....Properties: Property, accumulate_volume, is_volume_property, is_surface_property,
     for_free_pool, for_bound_pool, gap_value, _gap_value, volume_density, diffusivity,
     permeability, surface_density, surface_relaxivity, dwell_time_from_free,
@@ -472,10 +473,10 @@ function _replace_optional_components(
 end
 _replace_optional_components(_, override) = override
 
-_global_parameter_table(geometry::FixedGeometry, ::FixedFreePool{I}) where {I} =
-    (geometry.free_parameter_tables, I)
-_global_parameter_table(geometry::FixedGeometry, ::FixedBoundPool{I}) where {I} =
-    (geometry.bound_parameter_tables, I)
+_global_parameter_table(geometry::FixedGeometry, pool::FixedFreePool) =
+    (geometry.free_parameter_tables, pool_index(pool))
+_global_parameter_table(geometry::FixedGeometry, pool::FixedBoundPool) =
+    (geometry.bound_parameter_tables, pool_index(pool))
 
 function _global_default_value(
     pool::FixedPool,
@@ -800,7 +801,7 @@ function max_timestep_sticking(geometry::FixedGeometry, scaling)
         local_coefficient = 0.
         for bound_pool in bound_pools
             density = surface_density(bound_pool, geometry, index; inside)
-            bound_index = typeof(bound_pool).parameters[1]
+            bound_index = pool_index(bound_pool)
             dwell = dwell_times[bound_index]
             reference_coefficient += stick_rate_coefficient(
                 density, dwell, reference.diffusivity, reference.volume_density,

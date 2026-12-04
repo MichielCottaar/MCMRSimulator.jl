@@ -10,7 +10,7 @@ Functions:
 module Subsets
 import ..Spins: Snapshot, Spin
 import ..Simulations: Simulation, isinside, stuck
-import ..Properties: FixedFreePool, FixedBoundPool
+import ..Properties: FixedFreePool, FixedBoundPool, pool_index
 
 _arguments = """
 - `geometry`: user geometry or view that is a subset of the geometry supplied to the simulation (default: the full simulation geometry).
@@ -19,10 +19,10 @@ _arguments = """
 - `inside`: set to true to return spins inside at least one obstruction in `geometry`, or false to return spins outside all its obstructions (default: whether spins are inside is not relevant). An integer selects spins inside exactly that many obstructions in `geometry`.
 """
 
-_pool_name(geometry, ::FixedFreePool{I}) where {I} =
-    geometry.free_parameter_tables.pool_names[I]
-_pool_name(geometry, ::FixedBoundPool{I}) where {I} =
-    geometry.bound_parameter_tables.pool_names[I]
+_pool_name(geometry, pool::FixedFreePool) =
+    geometry.free_parameter_tables.pool_names[pool_index(pool)]
+_pool_name(geometry, pool::FixedBoundPool) =
+    geometry.bound_parameter_tables.pool_names[pool_index(pool)]
 
 """
     Subset(; geometry=nothing, bound=nothing, pool=nothing, inside=nothing)

@@ -1,7 +1,7 @@
 """MRI-property storage and lookup for physical geometries."""
 module Properties
 
-import ....Properties: FixedPool, FixedFreePool, FixedBoundPool
+import ....Properties: FixedPool, FixedFreePool, FixedBoundPool, pool_index
 
 export select_pool_tree
 
@@ -115,13 +115,14 @@ end
 
 get_value(properties::GeometryLeafProperties, ::Tuple, ::Union{Nothing, FixedPool}) = (properties.value, ())
 
-function _pool_property_index(::GeometryPoolProperties{S, P, F}, ::FixedFreePool{I}) where {S, P, F, I}
+function _pool_property_index(::GeometryPoolProperties{S, P, F}, pool::FixedFreePool) where {S, P, F}
     F === :bound && throw(ArgumentError("free pool used with bound-only geometry properties"))
-    I
+    pool_index(pool)
 end
-function _pool_property_index(properties::GeometryPoolProperties{S, P, F, NF}, ::FixedBoundPool{I}) where {S, P, F, NF, I}
+function _pool_property_index(properties::GeometryPoolProperties{S, P, F, NF}, pool::FixedBoundPool) where {S, P, F, NF}
     F === :free && throw(ArgumentError("bound pool used with free-only geometry properties"))
-    F === :both ? NF + I : I
+    index = pool_index(pool)
+    F === :both ? NF + index : index
 end
 
 function get_value(properties::GeometryPoolProperties, index::Tuple, pool::FixedPool)
