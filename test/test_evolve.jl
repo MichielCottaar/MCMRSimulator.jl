@@ -667,12 +667,12 @@ end
         simulation = mr.Simulation([], geometry=geometry, dwell_time=1.)
         snapshot = mr.Snapshot(nspins, simulation, mr.BoundingBox(2.))
 
-        denominator = 1 + (1 - extracellular_fraction) * 3 / radius
+        denominator = 1 + 2 * (1 - extracellular_fraction) * 3 / radius
         expected_free_inside = nspins * (1 - extracellular_fraction) / denominator
         expected_free_outside = nspins * extracellular_fraction / denominator
-        expected_bound_inside = nspins * (1 - extracellular_fraction) * 3 /
+        expected_bound_inside = 2 * nspins * (1 - extracellular_fraction) * 3 /
             (2 * radius) / denominator
-        expected_bound_outside = expected_bound_inside
+        expected_bound_outside = 2 * expected_bound_inside
 
         free_inside = count(
             spin -> isnothing(spin.reflection) && !isempty(spin.isinside), snapshot,
@@ -744,6 +744,7 @@ end
         all_extracellular_simulation = mr.Simulation(
             [], geometry=all_extracellular, diffusivity=0.1, timestep=0.2,
         )
+        @test all_extracellular_simulation.geometry.free_parameter_tables.extracellular[1].diffusivity == 0.1
         free_simulation = mr.Simulation([], diffusivity=0.1, timestep=0.2)
         Random.seed!(4321)
         all_extracellular_snapshot = mr.Snapshot(100, all_extracellular_simulation)
