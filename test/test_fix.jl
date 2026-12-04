@@ -244,8 +244,10 @@ end
     @test get_value(fixed_mesh.surface.permeability, (1, 2))[1] == 4.0
     @test get_value(fixed_mesh.surface.permeability, (2, 1))[1] == 6.0
     @test all(isnothing, first(get_value(fixed_mesh.surface.dwell_time_from_free, (2, 2))))
-    @test get_value(fixed_mesh.surface.surface_relaxivity, (1, 2)) == (nothing, (1, 2))
-    @test get_value(fixed_mesh.surface.surface_density, (2, 2)) == (nothing, (2, 2))
+    @test fixed_mesh.surface.surface_relaxivity isa Properties.GeometryLeafProperties{Float64}
+    @test fixed_mesh.surface.surface_density isa Properties.GeometryLeafProperties{Float64}
+    @test get_value(fixed_mesh.surface.surface_relaxivity, (1, 2)) == (nothing, ())
+    @test get_value(fixed_mesh.surface.surface_density, (2, 2)) == (nothing, ())
     @test_throws MethodError fix(
         mesh; dwell_time=4.0, surface_relaxivity=5.0, surface_density=6.0,
     )

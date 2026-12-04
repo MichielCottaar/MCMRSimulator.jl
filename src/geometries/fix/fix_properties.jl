@@ -273,16 +273,26 @@ end
 _pool_token(::Val{:free}, index) = FixedFreePool{index}()
 _pool_token(::Val{:bound}, index) = FixedBoundPool{index}()
 
+function _merge_geometry_trees(children)
+    if !isempty(children) &&
+       all(child -> child isa GeometryLeafProperties &&
+                    typeof(child) === typeof(first(children)) &&
+                    isequal(child.value, first(children).value), children)
+        return first(children)
+    end
+    GeometryVectorProperties(children)
+end
+
 function pool_vector_properties(children, pools::NamedTuple, family)
-    isnothing(family) && return GeometryVectorProperties(children)
+    isnothing(family) && return _merge_geometry_trees(children)
     names = _pool_names(pools, family)
     _pool_tree(eachindex(names), index -> begin
         selected_family, selected_index = family === :both ?
             (index <= length(pools.free) ? (:free, index) : (:bound, index - length(pools.free))) :
             (family, index)
         pool = _pool_token(Val(selected_family), selected_index)
-        GeometryVectorProperties([select_pool_tree(child, pool) for child in children])
-    end, () -> GeometryVectorProperties(children); family, free_count=length(pools.free))
+        _merge_geometry_trees([select_pool_tree(child, pool) for child in children])
+    end, () -> _merge_geometry_trees(children); family, free_count=length(pools.free))
 end
 
 function _empty_domain(domain, pools)
