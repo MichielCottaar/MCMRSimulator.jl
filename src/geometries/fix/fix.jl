@@ -249,6 +249,9 @@ function _append_global_labels!(volume_labels, surface_labels, geometry)
 end
 
 function fix(geometry, properties::GlobalProperties=GlobalProperties(); debug=false)
+    if geometry isa FixedGeometry
+        throw(ArgumentError("Input geometry to `fix` cannot have been fixed already"))
+    end
     volume_labels = Tuple{Union{Nothing,Symbol},Union{Nothing,Symbol},Union{Nothing,Int}}[]
     surface_labels = Tuple{Union{Nothing,Symbol},Union{Nothing,Symbol},Union{Nothing,Int}}[]
     _append_global_labels!(volume_labels, surface_labels, geometry)
