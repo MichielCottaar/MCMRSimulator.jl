@@ -481,26 +481,34 @@ function _global_default_value(
     pool::FixedPool,
     geometry::FixedGeometry,
     inside::IsInside,
+    ::Nothing
+)
+    tables, pool_index = _global_parameter_table(geometry, pool)
+    isnothing(tables) && return pool
+    
+    property_indices = isnothing(inside.inside_of) ? () :
+        isnothing(inside.property_indices) ?
+            sorted_property_indices(geometry, inside.inside_of) :
+            inside.property_indices
+    if isempty(property_indices)
+        return tables.extracellular[pool_index]
+    end
+    index_tree = pool isa FixedFreePool ? geometry.volume.free_index : geometry.volume.bound_index
+    table_index = minimum(
+        first(Properties.get_value(index_tree, property_index, nothing))
+        for property_index in property_indices
+    )
+    return tables.volume[table_index][pool_index]
+end
+
+function _global_default_value(
+    pool::FixedPool,
+    geometry::FixedGeometry,
+    ::IsInside,
     collision,
 )
     tables, pool_index = _global_parameter_table(geometry, pool)
     isnothing(tables) && return pool
-
-    if isnothing(collision)
-        property_indices = isnothing(inside.inside_of) ? () :
-            isnothing(inside.property_indices) ?
-                sorted_property_indices(geometry, inside.inside_of) :
-                inside.property_indices
-        if isempty(property_indices)
-            return tables.extracellular[pool_index]
-        end
-        index_tree = pool isa FixedFreePool ? geometry.volume.free_index : geometry.volume.bound_index
-        table_index = minimum(
-            first(Properties.get_value(index_tree, property_index, nothing))
-            for property_index in property_indices
-        )
-        return tables.volume[table_index][pool_index]
-    end
 
     index_tree = pool isa FixedFreePool ? geometry.surface.free_indices : geometry.surface.bound_indices
     table_indices = first(Properties.get_value(
