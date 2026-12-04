@@ -3,7 +3,7 @@ module FixProperties
 import ...User.Obstructions: Walls, Cylinders, Spheres, FiniteCylinders, Annuli, Mesh, isglobal
 import ...User.Obstructions.ObstructionGroups: geometry_id
 import ...User.SplitMesh: components
-import ...Internal.Properties: GeometryProperties, GeometryLeafProperties, GeometryVectorProperties, GeometryTupleProperties, GeometryPoolProperties, geometry_id_properties, select_pool_tree, unset_property
+import ...Internal.Properties: GeometryProperties, GeometryLeafProperties, GeometryVectorProperties, GeometryTupleProperties, GeometryPoolProperties, geometry_id_properties, select_pool_tree
 import ....Properties: FixedFreePool, FixedBoundPool, GlobalParameterTables
 import ...User.Obstructions.Fields: value_for_pool
 import StaticArrays: SVector
@@ -110,7 +110,7 @@ end
 function _property_node(values::Float64)
     GeometryLeafProperties(values)
 end
-_property_node(::Nothing) = unset_property(Float64)
+_property_node(::Nothing) = GeometryLeafProperties{Float64}(nothing)
 
 function _property_node(values::Vector{Float64})
     isempty(values) && return GeometryVectorProperties{Float64, GeometryLeafProperties{Float64}}(GeometryLeafProperties{Float64}[])
@@ -118,7 +118,9 @@ function _property_node(values::Vector{Float64})
 end
 function _property_node(values::AbstractVector)
     children = map(values) do value
-        isnothing(value) ? unset_property(Float64) : GeometryLeafProperties{Float64}(Float64(value))
+        isnothing(value) ?
+            GeometryLeafProperties{Float64}(nothing) :
+            GeometryLeafProperties{Float64}(Float64(value))
     end
     GeometryVectorProperties{Float64, GeometryLeafProperties{Float64}}(children)
 end
@@ -238,7 +240,9 @@ function _vectorize_property_trees(trees::Tuple)
             )
             return GeometryLeafProperties(optional_values)
         end
-        return GeometryLeafProperties(SVector{length(trees), Float64}(Tuple(tree.value for tree in trees)))
+        return GeometryLeafProperties(SVector{length(trees), Float64}(
+            Tuple(tree.value for tree in trees),
+        ))
     elseif all(tree -> tree isa GeometryVectorProperties, trees)
         n = length(first(trees).properties)
         if iszero(n)
@@ -276,7 +280,9 @@ function _pair_property_tree(group, field_name::Symbol, category::Symbol, source
     _pool_tree(
         sources,
         source -> source_trees[findfirst(==(source), sources)],
-        () -> _vectorize_property_trees(Tuple(unset_property(Float64) for _ in destinations));
+        () -> _vectorize_property_trees(Tuple(
+            GeometryLeafProperties{Float64}(nothing) for _ in destinations
+        ));
         family, free_count,
     )
 end
@@ -429,25 +435,25 @@ function _zero_surface(
     pools::NamedTuple;
 )
     (
-        R1 = unset_property(Float64),
-        R2 = unset_property(Float64),
-        off_resonance = unset_property(Float64),
-        permeability = _pool_tree(pools.free, _ -> unset_property(Float64), () -> unset_property(Float64); family=:free, free_count=length(pools.free)),
-        surface_relaxivity = _pool_tree(pools.free, _ -> unset_property(Float64), () -> unset_property(Float64); family=:free, free_count=length(pools.free)),
+        R1 = GeometryLeafProperties{Float64}(nothing),
+        R2 = GeometryLeafProperties{Float64}(nothing),
+        off_resonance = GeometryLeafProperties{Float64}(nothing),
+        permeability = _pool_tree(pools.free, _ -> GeometryLeafProperties{Float64}(nothing), () -> GeometryLeafProperties{Float64}(nothing); family=:free, free_count=length(pools.free)),
+        surface_relaxivity = _pool_tree(pools.free, _ -> GeometryLeafProperties{Float64}(nothing), () -> GeometryLeafProperties{Float64}(nothing); family=:free, free_count=length(pools.free)),
         dwell_time_from_free = _pool_tree(
-            pools.free, _ -> _vectorize_property_trees(Tuple(unset_property(Float64) for _ in pools.bound)),
-            () -> _vectorize_property_trees(Tuple(unset_property(Float64) for _ in pools.bound));
+            pools.free, _ -> _vectorize_property_trees(Tuple(GeometryLeafProperties{Float64}(nothing) for _ in pools.bound)),
+            () -> _vectorize_property_trees(Tuple(GeometryLeafProperties{Float64}(nothing) for _ in pools.bound));
             family=:free, free_count=length(pools.free),
         ),
         dwell_time_from_bound = _pool_tree(
-            pools.bound, _ -> _vectorize_property_trees(Tuple(unset_property(Float64) for _ in pools.free)),
-            () -> _vectorize_property_trees(Tuple(unset_property(Float64) for _ in pools.free));
+            pools.bound, _ -> _vectorize_property_trees(Tuple(GeometryLeafProperties{Float64}(nothing) for _ in pools.free)),
+            () -> _vectorize_property_trees(Tuple(GeometryLeafProperties{Float64}(nothing) for _ in pools.free));
             family=:bound, free_count=length(pools.free),
         ),
-        surface_density = _pool_tree(pools.bound, _ -> unset_property(Float64), () -> unset_property(Float64); family=:bound, free_count=length(pools.free)),
+        surface_density = _pool_tree(pools.bound, _ -> GeometryLeafProperties{Float64}(nothing), () -> GeometryLeafProperties{Float64}(nothing); family=:bound, free_count=length(pools.free)),
         bound_exchange = _pool_tree(
-            pools.bound, _ -> _vectorize_property_trees(Tuple(unset_property(Float64) for _ in pools.bound)),
-            () -> _vectorize_property_trees(Tuple(unset_property(Float64) for _ in pools.bound));
+            pools.bound, _ -> _vectorize_property_trees(Tuple(GeometryLeafProperties{Float64}(nothing) for _ in pools.bound)),
+            () -> _vectorize_property_trees(Tuple(GeometryLeafProperties{Float64}(nothing) for _ in pools.bound));
             family=:bound, free_count=length(pools.free),
         ),
     )

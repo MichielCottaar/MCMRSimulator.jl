@@ -13,22 +13,13 @@ abstract type GeometryProperties{S} end
 Base.eltype(::GeometryProperties{S}) where {S} = S
 
 struct GeometryLeafProperties{S} <: GeometryProperties{S}
-    value::S
-    is_set::Bool
-
-    GeometryLeafProperties{S}(value::S) where {S} = new{S}(value, true)
-    GeometryLeafProperties{S}(value::S, is_set::Bool) where {S} =
-        new{S}(value, is_set)
+    value::Union{Nothing, S}
 end
 
 GeometryLeafProperties(value::S) where {S} = GeometryLeafProperties{S}(value)
-unset_property(::Type{S}) where {S} =
-    GeometryLeafProperties{S}(zero(S), false)
-
-function Base.getproperty(properties::GeometryLeafProperties, name::Symbol)
-    name === :value && !getfield(properties, :is_set) && return nothing
-    getfield(properties, name)
-end
+GeometryLeafProperties(::Nothing) = throw(ArgumentError(
+    "the property type must be specified when constructing a nothing-valued leaf",
+))
 
 struct GeometryVectorProperties{S, G<:GeometryProperties{S}} <: GeometryProperties{S}
     properties::Vector{G}
