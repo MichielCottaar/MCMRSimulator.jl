@@ -606,7 +606,7 @@ end
     end
     @testset "Liminal surface sampling with rotated cylinders" begin
         Random.seed!(1234)
-        nspins = 20_000
+        nspins = 50_000
         extracellular_fraction = 0.25
         radius = 0.5
         geometry = mr.LiminalGeometry(
@@ -623,10 +623,10 @@ end
         simulation = mr.Simulation([], geometry=geometry, dwell_time=1.)
         snapshot = mr.Snapshot(nspins, simulation, mr.BoundingBox(2.))
 
-        denominator = 1 + (1 - extracellular_fraction) * 2 / radius
+        denominator = 1 + (1 - extracellular_fraction) * 4 / radius
         expected_free_inside = nspins * (1 - extracellular_fraction) / denominator
         expected_free_outside = nspins * extracellular_fraction / denominator
-        expected_bound_inside = nspins * (1 - extracellular_fraction) / radius / denominator
+        expected_bound_inside = 2 * nspins * (1 - extracellular_fraction) / radius / denominator
         expected_bound_outside = expected_bound_inside
 
         free_inside = count(
