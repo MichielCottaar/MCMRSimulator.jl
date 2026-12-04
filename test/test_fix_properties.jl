@@ -77,4 +77,31 @@ const GP = mr.Geometries.Internal.Properties
         fixed_geometry = mr.fix(group, globals)
         @test fixed_geometry.volume.R1.value == 2.
     end
+
+    @testset "Pool-specific values only reference included pools" begin
+        invalid_cases = (
+            (mr.Spheres(radius=1.), :R1_inside, :absent),
+            (mr.Spheres(radius=1.), :relative_diffusivity, :membrane),
+            (mr.Spheres(radius=1.), :free_exchange, (:water, :absent)),
+            (mr.Spheres(radius=1.), :free_exchange, (:water, :membrane)),
+            (mr.Spheres(radius=1.), :bound_exchange, (:membrane, :absent)),
+            (mr.Spheres(radius=1.), :dwell_time, (:water, :absent)),
+            (mr.Spheres(radius=1.), :dwell_time, (:water, :solute)),
+        )
+        for (geometry, field, key) in invalid_cases
+            getproperty(geometry, field)[key] = 1.
+            @test_throws ArgumentError FP.fix_properties(geometry, pools)
+        end
+
+        valid = mr.Spheres(radius=1.)
+        valid.R1_inside[:water] = 1.
+        valid.free_exchange[(:water, :solute)] = 2.
+        valid.bound_exchange[(:protein, :membrane)] = 3.
+        valid.dwell_time[(:protein, :water)] = 4.
+        @test FP.fix_properties(valid, pools) isa NamedTuple
+
+        surface_mri = mr.Walls()
+        surface_mri.R1_surface[:water] = 1.
+        @test_throws ArgumentError FP.fix_properties(surface_mri, pools)
+    end
 end

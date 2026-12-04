@@ -66,6 +66,51 @@ end
 _pool_names(pools, family) =
     family === :both ? (pools.free..., pools.bound...) : Tuple(getproperty(pools, family))
 
+function _property_for_field(field)
+    name = field.field.name
+    # Geometry dwell_time is a symmetric free/bound pair. Either directional
+    # property describes the same normalized key; use the bound-source view.
+    name === :dwell_time && return ALL_PROPERTIES[:dwell_time_from_bound]
+    only(
+        property for property in values(ALL_PROPERTIES)
+        if geometry_field_name(property) === name
+    )
+end
+
+function _valid_pool_key(field, key, pools)
+    property = _property_for_field(field)
+    domain = isnothing(field.category) ? :volume : field.category.scope
+    source_family = geometry_pool_family(property, domain)
+    source_names = Set(_pool_names(pools, source_family))
+    target_family = target_pool_family(property)
+
+    if isnothing(target_family)
+        return key isa Symbol && key in source_names
+    end
+
+    key isa Tuple && length(key) == 2 || return false
+    target_names = Set(getproperty(pools, target_family))
+    (key[1] in source_names && key[2] in target_names) ||
+        (key[2] in source_names && key[1] in target_names)
+end
+
+"""Reject pool-specific geometry values whose keys do not name configured pools."""
+function validate_pool_references(group::ObstructionGroup, pools::NamedTuple)
+    seen = IdDict{Any, Nothing}()
+    for field in values(group.data.field_values)
+        haskey(seen, field) && continue
+        seen[field] = nothing
+        field.field.pool_specific || continue
+        for key in keys(field.pool_values)
+            _valid_pool_key(field, key, pools) || throw(ArgumentError(
+                "pool-specific key $key for geometry field $(field.field.name) " *
+                "does not refer to included pools",
+            ))
+        end
+    end
+    nothing
+end
+
 function _value(field, key, index)
     isnothing(key) && return isnothing(index) ? field.value : field[index]
     value_for_pool(field, key; obstruction_index=index)
@@ -165,6 +210,7 @@ Defaults, accumulation, and global parameter-table indices are not resolved here
 """
 function fix_properties(group::ObstructionGroup, pools::NamedTuple;
                         geometry_ids=_source_geometry_ids(group))
+    validate_pool_references(group, pools)
     (;
         volume=_fix_domain(group, :volume, pools, geometry_ids),
         surface=_fix_domain(group, :surface, pools, geometry_ids),
