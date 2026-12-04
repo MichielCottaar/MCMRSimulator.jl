@@ -51,9 +51,8 @@
         properties = mr.GlobalProperties(free=[:water], bound=Symbol[])
         properties.R1[pool=:water] = 0.3
         properties.diffusivity = 0.
-        geometry = mr.Geometries.Fix.fix([], properties)
         simulation = mr.Simulation(
-            build_sequence(1.0); geometry, verbose=false,
+            build_sequence(1.0); properties, verbose=false,
         )
         initial = mr.Spin(position=[0., 0., 0.], nsequences=1, longitudinal=0.)
         evolved = only(mr.evolve(initial, simulation, 1.0))
@@ -120,11 +119,12 @@ end
             properties = mr.GlobalProperties(free=[:water], bound=Symbol[])
             properties.diffusivity[pool=:water] =
                 something(pool_diffusivity, global_diffusivity)
-            fixed_geometry = mr.Geometries.Fix.fix(
-                mr.Spheres(radius=10., relative_diffusivity=relative_diffusivity), properties,
+            geometry = mr.Spheres(
+                radius=10., relative_diffusivity=relative_diffusivity,
             )
             simulation = mr.Simulation(
-                [], geometry=fixed_geometry, timestep=duration, verbose=false,
+                [], geometry=geometry, properties=properties,
+                timestep=duration, verbose=false,
             )
             Random.seed!(9182)
             evolved = mr.evolve(mr.Snapshot(positions), simulation, duration)
@@ -562,7 +562,7 @@ end
             geometries=[(1., mr.Spheres(radius=1., permeability=Inf))],
             extracellular_fraction=0.2,
         )
-        geometry = mr.fix(user_geometry)
+        geometry = mr.fix(user_geometry, mr.GlobalProperties())
         internal = mr.Geometries.Internal
         Random.seed!(1234)
         collision = internal.detect_intersection(
@@ -704,7 +704,9 @@ end
             geometries=[(1., child)],
             extracellular_fraction=0.,
         )
-        no_extracellular = mr.fix(no_extracellular_geometry)
+        no_extracellular = mr.fix(
+            no_extracellular_geometry, mr.GlobalProperties(),
+        )
         @test internal.inverse_mean_free_path(
             no_extracellular.geometry, SA[1., 0., 0.],
         ) == Inf
@@ -735,7 +737,9 @@ end
             geometries=[(1., child)],
             extracellular_fraction=1.,
         )
-        all_extracellular = mr.fix(all_extracellular_geometry)
+        all_extracellular = mr.fix(
+            all_extracellular_geometry, mr.GlobalProperties(),
+        )
         @test internal.inverse_mean_free_path(
             all_extracellular.geometry, SA[1., 0., 0.],
         ) == 0.
