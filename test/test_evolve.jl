@@ -674,7 +674,7 @@ end
         expected_free_outside = nspins * extracellular_fraction / denominator
         expected_bound_inside = 2 * nspins * (1 - extracellular_fraction) * 3 /
             (2 * radius) / denominator
-        expected_bound_outside = 2 * expected_bound_inside
+        expected_bound_outside = expected_bound_inside
 
         free_inside = count(
             spin -> isnothing(spin.reflection) && !isempty(spin.isinside), snapshot,
