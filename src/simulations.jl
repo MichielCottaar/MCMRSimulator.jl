@@ -205,6 +205,9 @@ function Simulation(
     timestep=(),
     kwargs...
 )
+    if geometry isa FixedGeometry
+        error("Simulation cannot be created from an already fixed geometry.")
+    end
     if isnothing(properties)
         properties = GlobalProperties(; kwargs...)
     else
