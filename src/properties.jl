@@ -108,6 +108,19 @@ for (name, accumulator, volume_property, free_pool, surface_property, bound_pool
     ALL_PROPERTIES[name] = @eval $name
 end
 
+"""
+    valid_value(property, value) -> Bool
+
+Whether a base or local contribution is valid for this property. Unset values
+(`nothing`) are allowed; arrays are checked elementwise. Callers are responsible
+for reporting invalid values with the appropriate context.
+"""
+valid_value(::Property, value) = true
+valid_value(property::Property, values::AbstractArray) =
+    all(value -> valid_value(property, value), values)
+valid_value(::Union{Property{:diffusivity}, Property{:volume_density}}, value::Real) =
+    isfinite(value) && value >= 0
+
 """User-geometry field backing a property (distinct from its public name)."""
 geometry_field_name(::Property{name}) where {name} = name
 geometry_field_name(::Property{:diffusivity}) = :relative_diffusivity
@@ -686,6 +699,16 @@ function build_global_parameter_tables(
     volume_labels,
     surface_labels,
 )
+    for (name, property) in ALL_PROPERTIES
+        storage_name = name in _global_dwell_time_views ? :dwell_time : name
+        values = getfield(properties, :values)[storage_name]
+        for value in (values.volume, values.surface,
+                      getfield(properties, :extracellular)[storage_name])
+            valid_value(property, value) || throw(ArgumentError(
+                "invalid value for global property $name",
+            ))
+        end
+    end
     axis_names = (:cell, :compartment, :layer)
     volume_keys = _checked_label_keys(properties, volume_labels, axis_names)
     surface_keys = _checked_label_keys(properties, surface_labels, axis_names)

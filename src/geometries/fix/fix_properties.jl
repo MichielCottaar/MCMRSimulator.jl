@@ -11,7 +11,7 @@ import ...Internal.Properties: GeometryProperties, GeometryLeafProperties,
 import ....Properties: Property, ALL_PROPERTIES, FixedFreePool, FixedBoundPool,
     is_volume_property, is_surface_property, geometry_field_name,
     geometry_property_name, geometry_pool_family, target_pool_family,
-    geometry_property_type
+    geometry_property_type, valid_value
 
 _source_geometry_ids(group) = [geometry_id(obstruction) for obstruction in group]
 
@@ -73,16 +73,21 @@ end
 
 function _convert_value(field, property, source, pools, index)
     target = target_pool_family(property)
-    if isnothing(target)
-        value = _value(field, source, index)
-        return isnothing(value) ? nothing : Float64(value)
+    value = if isnothing(target)
+        raw = _value(field, source, index)
+        isnothing(raw) ? nothing : Float64(raw)
+    else
+        T = geometry_property_type(property, pools)
+        T(Tuple(
+            # Same-family exchange has no self transition.
+            source === destination ? 0.0 : _value(field, (source, destination), index)
+            for destination in getproperty(pools, target)
+        ))
     end
-    T = geometry_property_type(property, pools)
-    T(Tuple(
-        # Same-family exchange has no self transition.
-        source === destination ? 0.0 : _value(field, (source, destination), index)
-        for destination in getproperty(pools, target)
+    valid_value(property, value) || throw(ArgumentError(
+        "invalid value for geometry field $(field.field.name): $value",
     ))
+    value
 end
 
 function _is_group_value(field, property, source, pools)

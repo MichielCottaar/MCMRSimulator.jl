@@ -24,6 +24,7 @@ all_tests = [
     "radio_frequency",
     "hierarchical_mri",
     "properties",
+    "property_validation",
     "various",
     "subsets",
     "geometry_internals",
