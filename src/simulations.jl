@@ -198,41 +198,19 @@ stuck(simulation::Simulation, geometry::UserGeometry, snapshot::Snapshot) = [
 
 function Simulation(
     sequences;
-    diffusivity=nothing,
     geometry=[],
     properties::Union{Nothing, GlobalProperties}=nothing,
-    permeability=nothing,
-    surface_density=nothing,
-    dwell_time=nothing,
-    surface_relaxivity=nothing,
-    R1=nothing,
-    R2=nothing,
-    off_resonance=nothing,
     verbose=true,
     debug=false,
     timestep=(),
+    kwargs...
 )
-    property_keywords = (;
-        diffusivity, permeability, surface_density, dwell_time,
-        surface_relaxivity, R1, R2, off_resonance,
-    )
     if isnothing(properties)
-        properties = GlobalProperties()
-        properties.diffusivity = something(diffusivity, 3.)
-        properties.permeability = something(permeability, 0.)
-        properties.surface_density = something(surface_density, 0.)
-        properties.dwell_time = something(dwell_time, 0.)
-        properties.surface_relaxivity = something(surface_relaxivity, 0.)
-        properties.R1 = something(R1, 0.)
-        properties.R2 = something(R2, 0.)
-        properties.off_resonance = something(off_resonance, 0.)
+        properties = GlobalProperties(; kwargs...)
     else
-        supplied_keywords = Symbol[
-            name for (name, value) in pairs(property_keywords) if !isnothing(value)
-        ]
-        isempty(supplied_keywords) || throw(ArgumentError(
-            "`properties` cannot be supplied together with MRI/collision property keywords: " *
-            join(string.(supplied_keywords), ", "),
+        isempty(kwargs) || throw(ArgumentError(
+            "`Simulation` cannot be supplied together with MRI/collision property keywords if it is passed a `properties` object: " *
+            join(string.(keys(kwargs)), ", "),
         ))
     end
 
