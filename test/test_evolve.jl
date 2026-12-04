@@ -70,19 +70,23 @@ end
         [], geometry=mr.Spheres(radius=1.), properties=properties,
         verbose=false,
     )
-    @test simulation.geometry.free_parameter_tables.pool_names == (:water, :slow)
-    @test simulation.geometry.bound_parameter_tables.pool_names == (:membrane,)
+    @test simulation.geometry.free_parameter_tables.pool_names == [:water, :slow]
+    @test simulation.geometry.bound_parameter_tables.pool_names == [:membrane]
     @test mr.diffusivity(mr.FixedFreePool{1}(), simulation.geometry, mr.Geometries.Internal.IsInside(nothing)) == 3.
     @test mr.diffusivity(mr.FixedFreePool{2}(), simulation.geometry, mr.Geometries.Internal.IsInside(nothing)) == 0.5
+    collision = mr.Geometries.Internal.Intersection(
+        0., (), (), SVector(1., 0., 0.), true, false,
+    )
     @test mr.surface_density(
-        mr.FixedBoundPool{1}(), simulation.geometry, mr.Geometries.Internal.IsInside(nothing),
+        mr.FixedBoundPool{1}(), simulation.geometry,
+        mr.Geometries.Internal.IsInside(nothing), collision,
     ) == 2.
     @test !hasproperty(simulation, :diffusivity)
 
     @test mr.Simulation([], geometry=simulation.geometry, verbose=false).geometry === simulation.geometry
-    @test_throws ArgumentError mr.Simulation(
+    @test mr.Simulation(
         [], geometry=simulation.geometry, properties=properties, verbose=false,
-    )
+    ).geometry.free_parameter_tables.pool_names == [:water, :slow]
 end
 
 @testset "Local diffusivity scales free displacement" begin
@@ -358,6 +362,7 @@ end
         pools = mr.GlobalProperties(
             free=[:free_a, :free_b], bound=[:bound_a, :bound_b],
         )
+        pools.diffusivity = 3.
         pools.volume_density[pool=:free_a] = 0.8
         pools.volume_density[pool=:free_b] = 1.9
         pools.surface_density[pool=:bound_a] = 1.3
@@ -373,7 +378,7 @@ end
         end
         simulation = mr.Simulation(
             [], geometry=mr.Walls(position=-1., repeats=wall_spacing),
-            properties=pools, diffusivity=3.,
+            properties=pools,
             timestep=(transfer=0.1,), verbose=false,
         )
 
