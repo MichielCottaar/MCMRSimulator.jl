@@ -1832,11 +1832,16 @@ end
     @test GI.max_surface_relaxivity(empty_fixed) == 0.0
     @test GI.min_dwell_time(empty_fixed) == Inf
     @test GI.max_timestep_sticking(empty_fixed, 0.1) == Inf
-    @test empty_fixed.volume.R1.value == 0.0
-    @test empty_fixed.volume.R2.value == 0.0
-    @test empty_fixed.volume.off_resonance.value == 0.0
+    @test empty_fixed.volume.R1 isa Properties.GeometryLeafProperties{Float64}
+    @test empty_fixed.volume.R2 isa Properties.GeometryLeafProperties{Float64}
+    @test empty_fixed.volume.off_resonance isa Properties.GeometryLeafProperties{Float64}
+    @test isnothing(empty_fixed.volume.R1.value)
+    @test isnothing(empty_fixed.volume.R2.value)
+    @test isnothing(empty_fixed.volume.off_resonance.value)
     @test isnothing(empty_fixed.surface.permeability.value)
-    @test all(isnothing, empty_fixed.surface.dwell_time_from_free.value)
+    @test empty_fixed.surface.dwell_time_from_free isa
+          Properties.GeometryLeafProperties{SVector{1, Union{Nothing, Float64}}}
+    @test isnothing(empty_fixed.surface.dwell_time_from_free.value)
     @test isnothing(empty_fixed.surface.surface_relaxivity.value)
     @test isnothing(empty_fixed.surface.surface_density.value)
     @test_throws MethodError mr.fix(
