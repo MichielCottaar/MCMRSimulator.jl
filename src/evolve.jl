@@ -799,9 +799,9 @@ end
 
 # The first collision specializes the loop on its concrete reflection type.
 # Subsequent collisions stay iterative unless that type actually changes.
-function _advance_free!(spin, pool::P, inside::I, reflection::R, phit::H,
+function _advance_free!(spin, pool::FixedFreePool, inside, reflection, phit,
                         simulation, parts, B0s, new_pos, ratio, diffusivity,
-                        fraction, budget, history) where {P<:FixedFreePool, I, R, H}
+                        fraction, budget, history)
     while budget > 0
         collision = detect_intersection(simulation.geometry, spin.position, new_pos, phit, spin.isinside)
         free_pools = iter_pools(Val(:free), simulation.geometry)
