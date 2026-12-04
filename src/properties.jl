@@ -108,6 +108,39 @@ for (name, accumulator, volume_property, free_pool, surface_property, bound_pool
     ALL_PROPERTIES[name] = @eval $name
 end
 
+"""User-geometry field backing a property (distinct from its public name)."""
+geometry_field_name(::Property{name}) where {name} = name
+geometry_field_name(::Property{:diffusivity}) = :relative_diffusivity
+geometry_field_name(::Union{Property{:dwell_time_from_free}, Property{:dwell_time_from_bound}}) = :dwell_time
+
+"""Name used to store a converted property on fixed geometry."""
+geometry_property_name(property::Property) = geometry_field_name(property)
+geometry_property_name(::Property{:dwell_time_from_free}) = :dwell_time_from_free
+geometry_property_name(::Property{:dwell_time_from_bound}) = :dwell_time_from_bound
+
+"""Source-pool family for a geometry property in a volume or on a surface."""
+function geometry_pool_family(property::Property, domain::Symbol)
+    # Surface MRI parameters describe bound spins; volume MRI parameters can
+    # contribute to either family.
+    free = for_free_pool(property) && !(domain === :surface && is_volume_property(property))
+    bound = for_bound_pool(property)
+    free && bound ? :both : free ? :free : :bound
+end
+
+"""Destination-pool family, or nothing for a scalar-valued property."""
+target_pool_family(::Property) = nothing
+target_pool_family(::Property{:free_exchange}) = :free
+target_pool_family(::Property{:bound_exchange}) = :bound
+target_pool_family(::Property{:dwell_time_from_free}) = :bound
+target_pool_family(::Property{:dwell_time_from_bound}) = :free
+
+"""Logical leaf type, independent of which local values happen to be unset."""
+function geometry_property_type(property::Property, pools::NamedTuple)
+    target = target_pool_family(property)
+    isnothing(target) && return Float64
+    SVector{length(getproperty(pools, target)), Union{Nothing, Float64}}
+end
+
 """
     gap_value(property, geometry)
 

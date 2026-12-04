@@ -65,6 +65,17 @@ const Transparents = GI.PhysicalGeometries.Transparents
 const Transparent = GI.PhysicalGeometries.Transparent
 const InsideViews = GI.InsideViews
 
+@testset "Geometry leaf values can be unset without changing their type" begin
+    unset = GI.Properties.GeometryLeafProperties{Float64}(nothing)
+    set = GI.Properties.GeometryLeafProperties(2.5)
+
+    @test unset.value === nothing
+    @test eltype(unset) === Float64
+    @test fieldnames(typeof(unset)) == (:value,)
+    @test set.value == 2.5
+    @test_throws ArgumentError GI.Properties.GeometryLeafProperties(nothing)
+end
+
 @testset "all_property_indices follows physical geometry hierarchy" begin
     sphere = BaseObstructions.Sphere(1.)
     cylinder = BaseObstructions.FiniteCylinder(
@@ -104,8 +115,8 @@ end
         BaseObstructions.Sphere(1.),
     ))
     density = GI.Properties.GeometryTupleProperties((
-        GI.Properties.unset_property(Float64),
-        GI.Properties.unset_property(Float64),
+        GI.Properties.GeometryLeafProperties{Float64}(nothing),
+        GI.Properties.GeometryLeafProperties{Float64}(nothing),
     ))
     queried = Tuple{Tuple, Bool}[]
     density_at_index = function (index, inside)

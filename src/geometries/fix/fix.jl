@@ -21,7 +21,7 @@ import ..Internal: contains_repeat
 import ....Properties: GlobalProperties, build_global_parameter_tables
 import .FixBaseGeometry: fix_base_geometry, annuli_size_scale
 import .FixTransformations: fix_transformations
-import .FixProperties: fix_properties, _zero_volume, _zero_surface, pool_vector_properties, _pool_family
+import .FixProperties: fix_properties, global_property_indices, _zero_volume, _zero_surface, pool_vector_properties, _pool_family
 import ..Internal.Properties: geometry_id_properties
 import .FixSusceptibility: fix_susceptibility
 
@@ -126,14 +126,15 @@ function fix(
     physical_geometry = simplify(physical_geometry)
     properties = fix_properties(
         group,
-        tables;
+        (; free=tables.free.pool_names, bound=tables.bound.pool_names);
         geometry_ids=source_geometry_ids,
     )
+    indices = global_property_indices(group, tables)
     susceptibility = fix_susceptibility(group)
     FixedGeometry(
         physical_geometry,
-        properties.volume,
-        properties.surface,
+        merge(properties.volume, indices.volume),
+        merge(properties.surface, indices.surface),
         susceptibility,
         _parameter_table(tables, :free),
         _parameter_table(tables, :bound),

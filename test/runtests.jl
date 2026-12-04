@@ -29,6 +29,7 @@ all_tests = [
     "geometry_internals",
     "debug_counters",
     "fix",
+    "fix_properties",
     "swc",
     "labels",
     "plots",
