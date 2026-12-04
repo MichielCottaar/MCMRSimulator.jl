@@ -17,7 +17,6 @@ struct GeometryLeafProperties{S} <: GeometryProperties{S}
     value::Union{Nothing, S}
 end
 
-GeometryLeafProperties(value::S) where {S} = GeometryLeafProperties{S}(value)
 GeometryLeafProperties(::Nothing) = throw(ArgumentError(
     "the property type must be specified when constructing a nothing-valued leaf",
 ))
