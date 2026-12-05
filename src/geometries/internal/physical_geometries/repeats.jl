@@ -191,7 +191,6 @@ end
 
 function random_surface_positions(
     repeat::Repeat{N},
-    density::GeometryProperties,
     bounding_box::InternalBoundingBoxes.InternalBoundingBox{N},
     scale_density;
     include_gap=false,
@@ -205,7 +204,6 @@ function random_surface_positions(
     nrepeats = prod(length, ranges)
     positions, indices = random_surface_positions(
         repeat.geometry,
-        density,
         InternalBoundingBox(repeat.geometry),
         scale_density * nrepeats,
         ; include_gap, kwargs...,

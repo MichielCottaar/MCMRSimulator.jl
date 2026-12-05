@@ -676,10 +676,14 @@ function to_inside_index(geometry::PhysicalGeometry, indices)
 end
 
 """
-    random_surface_positions(geometry, density, bounding_box, scale_density; include_gap=false, kwargs...)
+    random_surface_positions(geometry, bounding_box, scale_density;
+        fixed_geometry, pool, property_index, use_property_index,
+        include_gap=false, kwargs...)
 
-Sample surface positions together with initialized collision states, scaling
-surface number densities by `scale_density`.
+Sample surface positions and initialized collision states. When
+`use_property_index` is true, surface density is looked up through the full
+fixed geometry and accumulated property index. Geometric surface-area
+estimation explicitly sets it to false for uniform sampling.
 """
 function random_surface_positions end
 

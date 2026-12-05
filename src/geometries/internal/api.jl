@@ -650,16 +650,10 @@ function random_surface_positions(
 )
     all_positions, all_indices = random_surface_positions(
         fixed_geometry.geometry,
-        Properties.select_pool_tree(fixed_geometry.surface.surface_density, pool),
         bounding_box,
         sample_density;
         include_gap,
-        density_at_index=(index, inside) -> surface_density(
-            pool,
-            fixed_geometry,
-            to_property_index(fixed_geometry.geometry, index);
-            inside,
-        ),
+        fixed_geometry, pool, property_index=(), use_property_index=true,
         kwargs...,
     )
     

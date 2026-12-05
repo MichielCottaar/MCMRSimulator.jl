@@ -92,17 +92,15 @@ end
 
 function surface_sampling end
 
-function _surface_density_values(geometry, density, density_at_index)
-    inside_density, outside_density = if isnothing(density_at_index)
-        value = something(density.value, 0.)
-        (value, value)
-    else
-        property_index = to_property_index(geometry, ())
-        (
-            Float64(density_at_index(property_index, true)),
-            Float64(density_at_index(property_index, false)),
-        )
-    end
+function _surface_density_values(fixed_geometry, pool, property_index, use_property_index)
+    use_property_index || return (1.0, 1.0)
+    (
+        Float64(surface_density(pool, fixed_geometry, property_index; inside=true)),
+        Float64(surface_density(pool, fixed_geometry, property_index; inside=false)),
+    )
+end
+
+function _validate_surface_densities(inside_density, outside_density)
     all(value -> isfinite(value) && value >= 0., (inside_density, outside_density)) ||
         throw(ArgumentError("surface density must be finite and nonnegative"))
     # Each side has its own surface density, so both contribute to the total.
@@ -120,16 +118,22 @@ include("finite_cylinders.jl")
 include("triangles.jl")
 
 function random_surface_positions(
-    geometry::BaseObstruction{N}, density::GeometryLeafProperties,
+    geometry::BaseObstruction{N},
     bounding_box::InternalBoundingBoxes.InternalBoundingBox{N}, scale_density;
     include_gap=false,
-    density_at_index=nothing,
+    fixed_geometry=nothing,
+    pool=nothing,
+    property_index=(),
+    use_property_index,
     kwargs...,
 ) where {N}
     iszero(scale_density) && return SVector{N, Float64}[], Tuple{Bool}[]
 
+    inside_density, outside_density = _surface_density_values(
+        fixed_geometry, pool, property_index, use_property_index,
+    )
     inside_density, outside_density, total_density =
-        _surface_density_values(geometry, density, density_at_index)
+        _validate_surface_densities(inside_density, outside_density)
     iszero(total_density) && return SVector{N, Float64}[], Tuple{Bool}[]
 
     positions = surface_sampling(

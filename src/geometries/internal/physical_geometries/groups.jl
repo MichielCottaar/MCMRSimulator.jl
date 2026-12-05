@@ -17,7 +17,6 @@ import ..PhysicalGeometries: has_equivalent_wrapper
 import ..PhysicalGeometries: rewrap, rewrap_extracted_wrapper, child_geometry, finalise!
 import ..PhysicalGeometries: simplify
 import ..PhysicalGeometries: all_property_indices
-import ...Properties: GeometryProperties, GeometryLeafProperties, GeometryVectorProperties, GeometryTupleProperties
 import ...Properties: get_value
 import ...InsideViews: child_view
 import ....BoundingBoxes: BoundingBoxNotSupported
@@ -645,11 +644,6 @@ function Base.show(io::IO, ::Type{T}) where {T <: GeometryTuple}
     print(io, "}")
 end
 
-_density_child(density::GeometryLeafProperties, ::Int) = density
-_density_child(density::GeometryVectorProperties, index::Int) = density.properties[index]
-_density_child(density::GeometryTupleProperties, index::Int) = density.properties[index]
-_density_child(density::GeometryProperties, ::SVector) = density
-
 function _combine(draws, ::Val{N}, ::Type{IndexType}) where {N, IndexType}
     draws = collect(draws)
     npositions = sum(length(draw[1]) for draw in draws; init=0)
@@ -670,24 +664,24 @@ function _combine(draws, ::Val{N}, ::Type{IndexType}) where {N, IndexType}
     positions, indices
 end
 
-function random_surface_positions(geometry::GroupGeometry{N}, density::GeometryProperties,
+function random_surface_positions(geometry::GroupGeometry{N},
     bounding_box::InternalBoundingBox{N}, scale_density;
-    include_gap=false, density_at_index=nothing, kwargs...
+    include_gap=false, fixed_geometry=nothing, pool=nothing,
+    property_index=(), use_property_index, kwargs...
 ) where {N}
     IndexType = _append_type(intersection_type(typeof(geometry)), Bool)
     iszero(scale_density) &&
         return SVector{N, Float64}[], IndexType[]
 
     _combine((let
-        child_density_at_index = isnothing(density_at_index) ? nothing :
-            (child_index, inside) -> density_at_index((index, child_index...), inside)
         values = random_surface_positions(
             child,
-            _density_child(density, index),
             bounding_box,
             scale_density;
             include_gap,
-            density_at_index=child_density_at_index,
+            fixed_geometry, pool,
+            property_index=use_property_index ? (property_index..., index) : property_index,
+            use_property_index,
             kwargs...,
         )
         (values[1], [(index, child_index...) for child_index in values[2]])

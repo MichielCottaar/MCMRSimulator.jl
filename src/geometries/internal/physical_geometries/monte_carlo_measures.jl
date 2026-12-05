@@ -8,7 +8,6 @@ import ..PhysicalGeometries: PhysicalGeometry, IntersectionParams, find_intersec
     contains_repeat
 import ...InternalBoundingBoxes: lower, upper
 import ....BoundingBoxes: BoundingBox
-import ...Properties: GeometryLeafProperties
 
 export SurfaceEstimate, estimate_volume, estimate_surface
 
@@ -105,12 +104,12 @@ function estimate_surface(
     for _ in 1:maximum_attempts
         sampled_positions, sampled_indices = random_surface_positions(
             geometry,
-            GeometryLeafProperties(current_density),
             bounding_box,
-            1.0,
+            current_density,
             ;
             include_gap=include_gap,
             no_deproject=no_deproject,
+            use_property_index=false,
         )
         keep = trues(length(sampled_positions))
         if outer

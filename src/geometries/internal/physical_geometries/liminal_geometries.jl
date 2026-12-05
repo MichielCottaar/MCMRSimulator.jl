@@ -24,7 +24,6 @@ import ..Transformations: Shift
 import ...InsideViews: InsideView, child_view
 import ...InternalBoundingBoxes
 import ....BoundingBoxes: BoundingBoxNotSupported
-import ...Properties: GeometryProperties, GeometryLeafProperties
 
 export FixedLiminalGeometry, OuterSurfaceSampling, SphericalSurfaceArea, normal_second_moment, sample!
 
@@ -583,15 +582,14 @@ function _sample_outer_surface(
 
     sample_density = N / total_surface_area
     sampling.weight = inv(sample_density)
-    density = GeometryLeafProperties(1.0)
     for (cell_index, child) in enumerate(geometries)
         scale_density = sample_density * number_fractions[cell_index]
         positions, indices = random_surface_positions(
             child,
-            density,
             InternalBoundingBox(child; no_deproject=true),
             scale_density,
             ; include_gap=true, no_deproject=true,
+            use_property_index=false,
         )
         for (position, full_index) in zip(positions, indices)
             _is_outer_surface_sample(child, position, full_index; no_deproject=true) || continue
@@ -769,12 +767,14 @@ end
 
 function random_surface_positions(
     geometry::FixedLiminalGeometry,
-    density::GeometryProperties,
     bounding_box::InternalBoundingBox{3},
     scale_density,
     ; include_gap=false,
     no_deproject=false,
-    density_at_index=nothing,
+    fixed_geometry=nothing,
+    pool=nothing,
+    property_index=(),
+    use_property_index,
     kwargs...,
 )
     positions = SVector{3, Float64}[]
@@ -783,18 +783,14 @@ function random_surface_positions(
     density_scale = prod(2 .* InternalBoundingBoxes.half_size(bounding_box)) /
         geometry.weighted_cell_volume[]
     for (cell_index, child) in enumerate(geometry.geometries)
-        child_density_at_index = isnothing(density_at_index) ? nothing :
-            (child_index, inside) -> density_at_index(
-                ((cell_index, zero(SVector{3, Float64})), child_index...),
-                inside,
-            )
         child_positions, child_indices = random_surface_positions(
             child,
-            density.properties[cell_index],
             InternalBoundingBox(child; no_deproject=true, kwargs...),
             scale_density * density_scale * intracellular_scale * geometry.number_fractions[cell_index],
             ; include_gap, no_deproject=true,
-            density_at_index=child_density_at_index,
+            fixed_geometry, pool,
+            property_index=use_property_index ? (property_index..., cell_index) : property_index,
+            use_property_index,
             kwargs...,
         )
         for (position, child_index) in zip(child_positions, child_indices)

@@ -109,33 +109,20 @@ end
     @test_throws ArgumentError collect(GI.all_property_indices(geometry; sub_tree=(1, 1)))
 end
 
-@testset "surface density callback follows group indices" begin
-    geometry = GeometryTuple((
-        BaseObstructions.Sphere(1.),
-        BaseObstructions.Sphere(1.),
-    ))
-    density = GI.Properties.GeometryTupleProperties((
-        GI.Properties.GeometryLeafProperties{Float64}(nothing),
-        GI.Properties.GeometryLeafProperties{Float64}(nothing),
-    ))
-    queried = Tuple{Tuple, Bool}[]
-    density_at_index = function (index, inside)
-        push!(queried, (index, inside))
-        index[1] == 1 ? 1. : 2.
-    end
-    _, indices = GI.PhysicalGeometries.random_surface_positions(
-        geometry,
-        density,
-        BoundingBoxes.InternalBoundingBox(; half_size=[2., 2., 2.]),
-        100.;
-        density_at_index,
+@testset "surface sampling looks up density using accumulated property indices" begin
+    geometry = mr.Spheres(
+        radius=[1., 1.], position=[[0., 0., 0.], [3., 0., 0.]],
+        surface_density=[1., 2.],
     )
-    @test !isempty(indices)
-    @test all(index -> first(index) in (1, 2), indices)
-    @test ((1,), true) in queried
-    @test ((1,), false) in queried
-    @test ((2,), true) in queried
-    @test ((2,), false) in queried
+    fixed = mr.fix(geometry)
+    Random.seed!(1234)
+    _, intersections = GI.random_surface_positions(
+        fixed, mr.FixedBoundPool{1}(), mr.BoundingBox(5.), 100.,
+    )
+    counts = [count(intersection -> first(intersection.indices) == i, intersections)
+              for i in 1:2]
+    @test all(>(0), counts)
+    @test counts[2] / counts[1] ≈ 2. atol=0.15
 end
 const IgnoreOverlapping = Transparents.IgnoreOverlapping
 const SizeScaleOverride = GI.SizeScaleOverride
@@ -1103,11 +1090,11 @@ end
         GI.PhysicalGeometries.estimate_surface(probe.geometry; kwargs...)
     end
     function GI.PhysicalGeometries.random_surface_positions(
-        probe::LiminalEstimationProbe, density::Properties.GeometryProperties,
+        probe::LiminalEstimationProbe,
         box::BoundingBoxes.InternalBoundingBox{3}, scale_density; kwargs...,
     )
         probe.sampling_calls[] += 1
-        GI.PhysicalGeometries.random_surface_positions(probe.geometry, density, box, scale_density; kwargs...)
+        GI.PhysicalGeometries.random_surface_positions(probe.geometry, box, scale_density; kwargs...)
     end
     probe = LiminalEstimationProbe(sphere, Ref(0), Ref(0), Ref(0))
     volume = 4π / 3
@@ -2432,16 +2419,17 @@ end
         )
         @test gap_surface.area ≈ 4π rtol=0.1
         @test gap_surface_included.area ≈ 6π rtol=0.1
-        gap_density = Properties.GeometryLeafProperties(1.)
         Random.seed!(1234)
         _, samples_without_gap = GI.PhysicalGeometries.random_surface_positions(
-            gap_cylinder, gap_density, BoundingBoxes.InternalBoundingBox(gap_cylinder), 100.;
+            gap_cylinder, BoundingBoxes.InternalBoundingBox(gap_cylinder), 100.;
             include_gap=false,
+            use_property_index=false,
         )
         Random.seed!(1234)
         _, samples_with_gap = GI.PhysicalGeometries.random_surface_positions(
-            gap_cylinder, gap_density, BoundingBoxes.InternalBoundingBox(gap_cylinder), 100.;
+            gap_cylinder, BoundingBoxes.InternalBoundingBox(gap_cylinder), 100.;
             include_gap=true,
+            use_property_index=false,
         )
         @test all(index[1] == 1 for index in samples_without_gap)
         @test any(index[1] != 1 for index in samples_with_gap)
@@ -3190,10 +3178,10 @@ end
         BoundingBoxes.lower(collapsed_cylinder_box))
     no_deproject_positions, _ = GI.PhysicalGeometries.random_surface_positions(
         cylinder_rotation,
-        Properties.GeometryLeafProperties(1.),
         collapsed_cylinder_box,
         1.;
         no_deproject=true,
+        use_property_index=false,
     )
     @test all(iszero(position[3]) for position in no_deproject_positions)
     tilted_cylinder = Rotate(cylinder, [1 / sqrt(2) 0.; 0. 1.; 1 / sqrt(2) 0.])
@@ -3297,20 +3285,19 @@ end
     mesh_box = BoundingBoxes.InternalBoundingBox(mesh)
     @test BoundingBoxes.lower(mesh_box) == SVector(0.0, 0.0, 0.0)
     @test BoundingBoxes.upper(mesh_box) == SVector(1.0, 1.0, 1.0)
-    surface_density = Properties.GeometryLeafProperties(1.)
     _, surface_indices_without_gap = GI.PhysicalGeometries.random_surface_positions(
         mesh,
-        surface_density,
         mesh_box,
         10_000;
         include_gap=false,
+        use_property_index=false,
     )
     _, surface_indices_with_gap = GI.PhysicalGeometries.random_surface_positions(
         mesh,
-        surface_density,
         mesh_box,
         10_000;
         include_gap=true,
+        use_property_index=false,
     )
     @test all(index[1] < mesh.first_index_of_gap for index in surface_indices_without_gap)
     @test any(index[1] >= mesh.first_index_of_gap for index in surface_indices_with_gap)
@@ -3451,9 +3438,9 @@ end
     )
     sampled_positions, sampled_indices = GI.PhysicalGeometries.random_surface_positions(
         sampled_repeat,
-        Properties.GeometryLeafProperties(1.0),
         sampled_box,
         100.0,
+        use_property_index=false,
     )
     @test !isempty(sampled_positions)
     @test all(

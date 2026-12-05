@@ -19,7 +19,6 @@ import ..PhysicalGeometries: filter_bounding_box_indices, geometry_from_indices
 import ..PhysicalGeometries: simplify, rewrap, has_equivalent_wrapper, child_geometry, finalise!
 import ..PhysicalGeometries: all_property_indices
 import ..PhysicalGeometries: IntersectionParams, to_child_coordinates, from_child_coordinates, to_child_coordinates_normal
-import ...Properties: GeometryProperties
 
 """
     Transformation{N, M, P} <: PhysicalGeometry{N}
@@ -441,7 +440,6 @@ _surface_density_scale(transformation::Scale{N}) where {N} = transformation.scal
 
 function _random_surface_positions_same_dimension(
     transformation::Transformation{N, N},
-    density::GeometryProperties,
     bounding_box::InternalBoundingBox{N},
     scale_density;
     include_gap=false,
@@ -449,7 +447,6 @@ function _random_surface_positions_same_dimension(
 ) where {N}
     positions, indices = random_surface_positions(
         transformation.geometry,
-        density,
         to_child_coordinates(transformation, bounding_box),
         scale_density * _surface_density_scale(transformation),
         ; include_gap, kwargs...,
@@ -459,18 +456,16 @@ end
 
 random_surface_positions(
     transformation::Transformation{N, N},
-    density::GeometryProperties,
     bounding_box::InternalBoundingBox{N},
     scale_density;
     include_gap=false,
     kwargs...,
 ) where {N} = _random_surface_positions_same_dimension(
-    transformation, density, bounding_box, scale_density; include_gap, kwargs...,
+    transformation, bounding_box, scale_density; include_gap, kwargs...,
 )
 
 function random_surface_positions(
     transformation::Rotate{N, M},
-    density::GeometryProperties,
     bounding_box::InternalBoundingBox{N},
     scale_density;
     include_gap=false,
@@ -478,13 +473,12 @@ function random_surface_positions(
     kwargs...,
 ) where {N, M}
     N == M && return _random_surface_positions_same_dimension(
-        transformation, density, bounding_box, scale_density;
+        transformation, bounding_box, scale_density;
         include_gap, no_deproject, kwargs...,
     )
     if no_deproject
         positions, indices = random_surface_positions(
             transformation.geometry,
-            density,
             InternalBoundingBox(transformation.geometry; no_deproject=true, kwargs...),
             scale_density;
             include_gap, kwargs...,
@@ -493,7 +487,6 @@ function random_surface_positions(
     end
     positions, indices = random_surface_positions(
         transformation.geometry,
-        density,
         to_child_coordinates(transformation, bounding_box),
         scale_density * _projected_scale(transformation, bounding_box),
         ; include_gap, kwargs...,

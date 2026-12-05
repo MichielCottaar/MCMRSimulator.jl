@@ -306,16 +306,21 @@ end
 
 function random_surface_positions(
     cylinder::FiniteCylinder,
-    density::GeometryLeafProperties,
     bounding_box::InternalBoundingBoxes.InternalBoundingBox{3},
     scale_density,
     ; include_gap=false,
-    density_at_index=nothing,
+    fixed_geometry=nothing,
+    pool=nothing,
+    property_index=(),
+    use_property_index,
     kwargs...,
 )
     iszero(scale_density) && return SVector{3, Float64}[], Tuple{Int, Bool}[]
+    inside_density, outside_density = _surface_density_values(
+        fixed_geometry, pool, property_index, use_property_index,
+    )
     inside_density, outside_density, total_density =
-        _surface_density_values(cylinder, density, density_at_index)
+        _validate_surface_densities(inside_density, outside_density)
     iszero(total_density) && return SVector{3, Float64}[], Tuple{Int, Bool}[]
     positions = surface_sampling(
         cylinder, GeometryLeafProperties(total_density), scale_density; include_gap,

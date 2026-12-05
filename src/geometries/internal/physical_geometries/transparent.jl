@@ -194,21 +194,19 @@ size_scale(wrapper::Transparent) = size_scale(child_geometry(wrapper))
 
 function random_surface_positions(
     wrapper::Transparent{N},
-    density::GeometryProperties,
     bounding_box::InternalBoundingBox{N},
     scale_density;
     include_gap=false,
     kwargs...,
 ) where {N}
     random_surface_positions(
-        child_geometry(wrapper), density, bounding_box, scale_density;
+        child_geometry(wrapper), bounding_box, scale_density;
         include_gap, kwargs...,
     )
 end
 
 function random_surface_positions(
     wrapper::IgnoreOverlapping{N, P, K},
-    density::GeometryProperties,
     bounding_box::InternalBoundingBox{N},
     scale_density;
     include_gap=false,
@@ -216,7 +214,7 @@ function random_surface_positions(
 ) where {N, P, K}
     geometry = child_geometry(wrapper)
     positions, indices = random_surface_positions(
-        geometry, density, bounding_box, scale_density; include_gap, kwargs...,
+        geometry, bounding_box, scale_density; include_gap, kwargs...,
     )
     inside_indices_at(position) = has_single_inside(typeof(geometry)) ?
         (isinside_single(geometry, position) ? [()] : Tuple{}[]) :
