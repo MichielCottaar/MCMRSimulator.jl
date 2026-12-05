@@ -70,21 +70,23 @@ The spin relaxation rates can be different in different compartments as describe
 
 We can also define multiple molecular pools, each with its own density and MRI or diffusion properties. Here, the slower pool has a lower volume density and diffusivity than water, and a different `R2`. The water pool inherits the simulation-wide `R2` and diffusivity. See [Simulation properties](@ref properties) for more information about pools.
 ```@example tutorial
-pools = MolecularPools(
-    free=(
-        water=(volume_density=1.0,),
-        slow=(volume_density=0.2, diffusivity=0.5, R2=0.025),
-    ),
-    bound=(),
+properties = GlobalProperties(
+    free=[:water, :slow],
+    bound=Symbol[],
+    R1=3e-3,
+    R2=0.012,
+    diffusivity=2.0,
+    off_resonance=0.1,
 )
+properties.volume_density[pool=:water] = 1.0
+properties.volume_density[pool=:slow] = 0.2
+properties.diffusivity[pool=:slow] = 0.5
+properties.R2[pool=:slow] = 0.025
+
 pool_simulation = Simulation(
     sequence;
     geometry=geometry,
-    R2=0.012,
-    R1=3e-3,
-    diffusivity=2.0,
-    off_resonance=0.1,
-    molecular_pools=pools,
+    properties=properties,
 )
 pool_signal = readout(pool_simulation; target_snr=1, max_spins=100)
 transverse(pool_signal; mean=true)

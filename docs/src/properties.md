@@ -1,68 +1,143 @@
 # [Simulation properties](@id properties)
-How the spins behave is determined by the tissue [geometry](@ref geometry), the applied MRI sequences, and user-provided flags determining how the spin magnetisation evolves. Here we discuss how the spin magnetisation evolution can be affected by these user-provided flags.
 
-Generally, properties can be set globally or be assigned to specific molecular pools or individual cells or even parts of a cell.
+MRI, diffusion, and collision properties determine how spins evolve in a
+simulation. The recommended way to configure them is to label the
+[geometry](@ref geometry) with cell and compartment names, and use
+[`GlobalProperties`](@ref) to assign values to those labels and to molecular
+pools. Geometry describes where the labels apply; `GlobalProperties` describes
+the properties associated with them.
+
+## Label the geometry
+
+Set `cell` and `compartment` when constructing a geometry. A group can share a
+cell label while its individual obstructions have different compartment labels:
+
+```julia
+using MCMRSimulator
+
+geometry = Spheres(
+    radius=[1.0, 0.5],
+    position=[[0.0, 0.0, 0.0], [3.0, 0.0, 0.0]],
+    cell=:neuron,
+    compartment=[:soma, :axon],
+)
+```
+
+Labels are symbols; `nothing` denotes an unlabelled cell or compartment. All
+labels used in a geometry must be present on the corresponding
+`GlobalProperties` axis, even if no property is assigned specifically to that
+label. The default cell axis has no named cells. The default compartment axis
+includes common names such as `:soma` and `:axon`; pass an explicit list when
+using other names.
+
+## Configure properties for labels
+
+Declare the label axes, select values by label and pool, then pass the
+configuration to `Simulation`:
+
+```julia
+properties = GlobalProperties(
+    cell=[:neuron],
+    compartment=[:soma, :axon],
+)
+
+properties.R1[pool=:water, cell=:neuron, compartment=:soma] = 1 / 1000
+properties.R1[pool=:water, cell=:neuron, compartment=:axon] = 1 / 800
+properties.diffusivity[pool=:water, compartment=:axon] = 1.5
+properties.R2[pool=:water] = 1 / 80
+
+simulation = Simulation([], geometry=geometry, properties=properties)
+```
+
+The example uses the default free pool `:water`. Selectors restrict an
+assignment to the specified axis values; omitted axes are broadcast over.
+For volume properties, an assignment with no `cell`, `compartment`, or `layer`
+selector affects both intracellular and extracellular values. A spatial
+selector restricts it to intracellular values. Use `extracellular=true` to
+assign the extracellular value separately:
+
+```julia
+properties.R1[pool=:water, extracellular=true] = 1 / 1200
+```
+
+The selected global volume value comes from the spin's primary volume. 
+The concept of "primary volume" is designed to assign values for spins within multiple enclosing volumes.
+The volumes are given precendence based on the order with which the labels are provided to the `GlobalProperties` constructor.
+So, for `GlobalProperties(compartment=[:soma, :axon])`, a spin inside both the soma and axon will get the parameters associated with the soma.
+A spin outside the geometry uses the extracellular value. For details of selectors and assignment, see [`GlobalProperties`](@ref).
+
+When passing `properties` to `Simulation`, set MRI and collision properties on
+that object rather than also supplying property keywords to `Simulation`.
+For a simple simulation without label-specific settings, property keywords
+such as `Simulation([], geometry=geometry, R2=1/80)` are also available.
+
+## Layers and surface sides
+
+`Annuli` have two labeled layers: `layer=1` selects the inner cylinder and
+`layer=2` selects the surrounding annulus. Set both labels on the geometry and
+choose their values on `GlobalProperties`:
+
+```julia
+axon = Annuli(inner=0.5, outer=1.0, cell=:neuron, compartment=:axon)
+properties.R1[pool=:water, cell=:neuron, compartment=:axon, layer=1] = 1 / 800
+properties.R1[pool=:water, cell=:neuron, compartment=:axon, layer=2] = 1 / 400
+simulation = Simulation([], geometry=axon, properties=properties)
+```
+
+Layer 1 is the innermost layer. The default `max_layer=2` flag to `GlobalProperties`
+includes only layers 1 and 2; increase it when additional layers are needed.
+
+Surface properties can be set separately to the inside or outside surface using
+the `inside` flag. Without that selector, assignments apply to both sides. For example:
+
+```julia
+properties.surface_density[pool=:membrane, compartment=:axon, inside=true] = 0.5
+properties.surface_density[pool=:membrane, compartment=:axon, inside=false] = 0.2
+```
 
 ## Molecular pools
-Simulations can contain multiple free and bound molecular pools, each with its own density and MRI properties. Define them with [`MolecularPools`](@ref), then pass the configuration to [`Simulation`](@ref) using `molecular_pools`:
+
+Define free and bound pool names on `GlobalProperties` and select each pool
+when setting its values:
 
 ```julia
-pools = MolecularPools(
-    free=(
-        water=(volume_density=1.0, R2=1/80),
-        metabolite=(volume_density=0.2, R2=1/40),
-    ),
-    bound=(
-        membrane=(surface_density=0.5, R2=1/20),
-    ),
-)
-simulation = Simulation(sequence; molecular_pools=pools)
+properties = GlobalProperties(free=[:water, :metabolite], bound=[:membrane])
+properties.diffusivity[pool=:water] = 3.0
+properties.R2[pool=:metabolite] = 1 / 40
+properties.volume_density[pool=:metabolite] = 0.2
+properties.surface_density[pool=:membrane] = 0.5
+properties.dwell_time[pool=:membrane, target_pool=:water] = 0.4
 ```
 
-The named-tuple keys define pool names, and each nested named tuple sets that pool's properties. The [`FreePool`](@ref) and [`BoundPool`](@ref) documentation describes the available properties; see [`MolecularPools`](@ref) for exchange and pool-configuration details. Bound pools are always at the surface; use free pools with zero diffusivity for stationary pools anywhere else.
+Free pools diffuse in volumes; bound pools reside on surfaces. Use a free pool
+with zero diffusivity for a stationary pool in a volume. The default pools are
+`:water` and `:membrane`.
 
-## MRI properties
-MRI properties determine the spin evolution for free and stuck particles. They include:
-- the longitudinal relaxation rate `R1`
-- the transverse relaxation rate `R2`
-- the global `off_resonance` field (i.e., any off-resonance not caused by the sequence or the geometry magnetic susceptibility)
-At the [`Simulation`](@ref) level these parameters can be set by supplying the `R1`, `R2`, or `off_resonance` flags, such as:
-```julia
-simulation = Simulation(sequences, R2=1/80)
-```
-These MRI properties can be locally altered when defining the [geometry](@ref geometry). The global value is the baseline unless the spin's molecular pool defines its own value, in which case the pool value replaces the global one. Geometry values are additional contributions to that baseline:
+## Available properties
 
-- **Volume contributions apply to both free and bound pools.** Each volume containing the spin contributes its value. If volumes overlap, all their contributions are added. This contribution will be added to free and bound pools.
-- **Surface contributions apply while a spin is bound to that surface.** The contribution from the surface is added to the baseline and to the contributions from any volumes containing the binding location. This contribution will only be added to bound pools.
+Key properties include:
 
-For example, with global `R1=1`, `R1_inside=2`, and `R1_surface=4`, a free spin outside the geometry has `R1=1`; a free spin inside has `R1=3`; a bound spin outside has `R1=5`; and a bound spin inside has `R1=7`. If the spin is inside multiple volumes, it receives the `R1_inside` contribution from each one. A pool-specific geometry value replaces the general value for that particular geometry contribution; it does not remove contributions from other geometries. If a pool defines its own `R1`, that value replaces the simulation's global `R1`, and the applicable geometry contributions are then added to it.
+- `R1`, `R2`, and `off_resonance` for magnetisation evolution. Off-resonance can
+  also arise from geometry susceptibility and scanner gradients.
+- `diffusivity` and `volume_density` for free pools.
+- `surface_density` for bound pools, and `dwell_time` for exchange between a bound
+  pool and a free pool. Surface density defaults to zero. It is defined relative to the same arbitrary density scale as `volume_density`.
+- `permeability` and `surface_relaxivity` for collisions. Zero permeability
+  gives an impermeable surface; infinity gives a fully permeable surface.
+  Permeability is the same on both sides of the surface (i.e., it cannot be set using the `inside=true/false` keyword).
+- `free_exchange` and `bound_exchange` for exchange within the respective
+  pool family.
 
-There is a subtle difference between setting these parameters for a whole group of spheres at once (`Spheres(..., R2_inside=0.1)`) or for each sphere individually (`Spheres(..., R2_inside=[0.1, 0.1, 0.1])`). The former will increase the `R2` within the whole `Spheres` object uniformly by 0.1. The latter will raise the `R2` within each sphere by 0.1. This means that in the latter case, if the spin is within multiple spheres, it will receive a contribution from each one.
+The default `R1`, `R2`, and `off_resonance` values are zero, diffusivity is
+`3.0`, and volume density is `1.0`. See [`GlobalProperties`](@ref) for the
+available axes and property assignments.
 
-For the off-resonance field there might also be a contribution from the magnetic susceptibility of any [`Cylinders`](@ref), [`Annuli`](@ref), or [`Mesh`](@ref) and a contribution from the scanner gradients.
+## Advanced: properties on individual obstructions
 
-The default values of `R1`, `R2`, and `off-resonance` are zero. So, if not explicitly set at the global or local level, there will be no intrinsic longitudinal or transverse relaxation and there will be no off-resonance field.
-
-## Diffusivity and density
-For a free pool, a specified pool diffusivity replaces the global `Simulation` diffusivity; if it is unspecified, the global value is used. The local `relative_diffusivity` values then multiply this baseline. A bound pool does not diffuse, so its diffusivity is always zero.
-
-Both volume and surface densities are defined with resepect to some arbitarary threshold, which in effect gets set when the user defines the number of spins to simulate at a later stage.
-When the `volume_density` is set for individual free pools, this is in reference to that threshold.
-Geometry `volume_density` values multiply the pool density, with one contribution from each volume containing the spin.
-
-`surface_density` for bound pools is defined relative to this same threshold and
-applies independently to each side of the surface. A single global value is
-therefore used on both sides.
-A crucial difference is that if this is set at the geometry level, this will override any global value set.
-By default, the `surface_density` is zero, so it should be set explicitly for a bound pool to actually contribute any spins.
-
-From the command line interface, the global parameters are set during the `mcmr run` command using `--diffusivity`, `--R1`, and `--R2` keywords.
-Local parameters will already have been set at an earlier stage during the creation of the geometry using `mcmr geometry create/create-random`.
-
-## Collision properties
-Collision properties determine the behaviour of spins at the time of a collision. Like MRI properties they can be set at the global level (while creating [`Simulation`](@ref)) or overwritten at the local level ([geometry](@ref geometry)). There are four such properties:
-- `surface_relaxivity` sets the transverse signal loss at each collision for a free pool.
-- `permeability` sets the rate of spins passing through the surface (arbitrary units); it can also be set per free pool. Set it to infinity for a fully permeable surface and zero for an impermeable surface. If spins do not pass through, they undergo regular reflection or may get stuck. Its effect is adjusted for the timestep.
-
-## Exchange parameters
-- `surface_density` sets the fallback density of stuck spins per surface side; a bound pool can supply its own `surface_density`. `dwell_time` supplies the fallback residence time, with pool-pair values available in `MolecularPools.dwell_time`; `dwell_time_from_free` and `dwell_time_from_bound` provide the corresponding destination-ordered values for each source pool. These settings can represent water temporarily stuck at membranes or spins in a membrane pool that exchanges with free water.
+For configurations that cannot conveniently be expressed with labels, some
+properties can also be set directly on a geometry, either for a whole group or
+per obstruction. For example, `Spheres(radius=[1., 2.], R2_inside=[0.1, 0.2])`
+sets distinct local contributions for two spheres. These local settings have
+their own combination rules to deal with overlapping volumes
+and are best reserved for advanced configurations.
+See the [geometry documentation](@ref geometry) for geometry constructors.

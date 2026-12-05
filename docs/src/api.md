@@ -9,9 +9,7 @@ For a more user-friendly introduction, click [here](@ref Introduction).
 ## Running simulations
 ```@docs
 Simulation
-MolecularPools
-FreePool
-BoundPool
+GlobalProperties
 readout
 n_timesteps
 evolve
