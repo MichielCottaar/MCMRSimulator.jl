@@ -83,7 +83,7 @@ function bound_intersection_type(
         surface_density(
             pool,
             fixed_geometry,
-            to_property_index(fixed_geometry.geometry, property_index);
+            property_index;
             inside,
         )
         for inside in (false, true)
