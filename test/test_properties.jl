@@ -596,24 +596,20 @@ end
                 @test_throws ArgumentError fix(individual)
             end
 
-            @testset "Annulus corrections" begin
+            @testset "Annulus volume factors compose" begin
                 inner_field = Symbol(field, :_inner)
                 outer_field = Symbol(field, :_outer)
                 shell = SVector(0.75, 0., 0.)
                 for (inner, outer) in ((0.2, 0.5), (2., 0.5), (0., 0.5), (0., 0.))
                     geometry = mr.Annuli(; inner=0.5, outer=1., inner_field => inner, outer_field => outer)
                     fixed = fix(geometry)
-                    @test lookup(fixed, origin, property_test_pool) ≈ inner
+                    @test lookup(fixed, origin, property_test_pool) ≈ inner * outer
                     @test lookup(fixed, shell, property_test_pool) == outer
                     @test lookup(fixed, outside, property_test_pool) == 1.
-                    correction = first(get_value(getproperty(fixed.volume, field), (1,)))
-                    @test correction == (iszero(outer) ? 1. : inner / outer)
                 end
-                @test_throws ArgumentError fix(mr.Annuli(; inner=0.5, outer=1., inner_field => 1., outer_field => 0.))
-                @test_throws ArgumentError fix(mr.Annuli(; inner=0.5, outer=1., inner_field => [0., 1.], outer_field => 0.))
 
-                # Exercise scalar/vector broadcasting in both directions.
-                for (inner, outer, expected) in (([0.2, 0.4], 0.5, [0.2, 0.4]), (0.2, [0.5, 0.8], [0.2, 0.2]))
+                # Exercise multiplicative composition and scalar/vector broadcasting.
+                for (inner, outer, expected) in (([0.2, 0.4], 0.5, [0.1, 0.2]), (0.2, [0.5, 0.8], [0.1, 0.16]))
                     geometry = mr.Annuli(; inner=0.5, outer=1., position=[[0., 0.], [4., 0.]], inner_field => inner, outer_field => outer)
                     fixed = fix(geometry)
                     @test lookup(fixed, origin, property_test_pool) ≈ expected[1]

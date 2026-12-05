@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - For bound pools the MRI property values (`R1`, `R2`, and `off_resonance`) now include the contributions from enclosing volumes in addition to the contribution from the surface itself.
 - Standardized property names across pools and geometry: `volume_density`, `surface_density`, and `surface_relaxivity`; directional dwell-time lookups are now `dwell_time_from_free` and `dwell_time_from_bound`.
 - `surface_density` is now defined per side of a surface. A single global value therefore samples twice as many surface spins as before. It can be set separately for the inner and outer surface using the `inside` flag in `GlobalProperties`; the coefficient for transfer into a bound state at a collision has also been doubled to remain consistent with this definition.
+- `Annuli` inner volumes now obey the same additive behaviour for MRI properties as any other volume, i.e., setting `Annuli(..., R1_outer_volume=0.1, R1_inner_volume=0.2)` will now lead the effective `R1` inside the inner cylinder to be `0.3` as it is also inside the outer cylinder. The new recommended way to set the inner versus outer properties is using the `layer=1` for the inner cylinder and `layer=2` for the outer annulus using the new `GlobalProperties` interface.
 ## [v1.2.0]
 ### Added
 - 2D plotting support using a `PlotPlane` is added for `BendyCylinder`, meshes and spheres (and any future objects that can be converted into a mesh).

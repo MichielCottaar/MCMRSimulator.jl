@@ -56,15 +56,15 @@
         inner = SVector{3}([0., 0., 0.])
         outer = SVector{3}([0.7, 0., 0.])
         outside = SVector{3}([1.2, 0., 0.])
-        @test property_at(mr.R1, geometry, inner) == 0.1
+        @test property_at(mr.R1, geometry, inner) ≈ 0.3
         @test property_at(mr.R1, geometry, outer) == 0.2
         @test iszero(property_at(mr.R1, geometry, outside))
 
-        @test property_at(mr.R2, geometry, inner) == 1.
+        @test property_at(mr.R2, geometry, inner) == 11.
         @test property_at(mr.R2, geometry, outer) == 11.
         @test property_at(mr.R2, geometry, outside) == 1.
 
-        @test property_at(mr.off_resonance, geometry, inner) == 1.1
+        @test property_at(mr.off_resonance, geometry, inner) == 1.3
         @test property_at(mr.off_resonance, geometry, outer) == 1.2
         @test property_at(mr.off_resonance, geometry, outside) == 1.
     end
