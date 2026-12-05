@@ -2887,8 +2887,8 @@ end
             SVector(10., 0., 0.),
             liminal_intersection,
         ) !== nothing
-        @test fixed_cells.volume.R1 isa GI.Properties.GeometryVectorProperties
-        @test length(fixed_cells.volume.R1.properties) == 2
+        @test fixed_cells.volume.R1 isa GI.Properties.GeometryLeafProperties
+        @test fixed_cells.volume.R1.value == 0.
         @test GI.PhysicalGeometries.child_type(typeof(fixed_cells.geometry)) ===
             Core.apply_type(Transformations.Shift, 3, eltype(fixed_cells.geometry.geometries))
         @test GI.PhysicalGeometries.has_inside(typeof(fixed_cells.geometry))
