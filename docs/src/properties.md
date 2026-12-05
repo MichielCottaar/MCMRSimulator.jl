@@ -87,12 +87,12 @@ simulation = Simulation([], geometry=axon, properties=properties)
 Layer 1 is the innermost layer. The default `max_layer=2` flag to `GlobalProperties`
 includes only layers 1 and 2; increase it when additional layers are needed.
 
-Surface properties can be set separately to the inside or outside surface using
-the `inside` flag. Without that selector, assignments apply to both sides. For example:
+Surface properties can be set separately to the inner or outer side using
+the `inner` flag. Without that selector, assignments apply to both sides. For example:
 
 ```julia
-properties.surface_density[pool=:membrane, compartment=:axon, inside=true] = 0.5
-properties.surface_density[pool=:membrane, compartment=:axon, inside=false] = 0.2
+properties.surface_density[pool=:membrane, compartment=:axon, inner=true] = 0.5
+properties.surface_density[pool=:membrane, compartment=:axon, inner=false] = 0.2
 ```
 
 ## Molecular pools
@@ -124,7 +124,7 @@ Key properties include:
   pool and a free pool. Surface density defaults to zero. It is defined relative to the same arbitrary density scale as `volume_density`.
 - `permeability` and `surface_relaxivity` for collisions. Zero permeability
   gives an impermeable surface; infinity gives a fully permeable surface.
-  Permeability is the same on both sides of the surface (i.e., it cannot be set using the `inside=true/false` keyword).
+  Permeability is the same on both sides of the surface (i.e., it cannot be set using the `inner=true/false` keyword).
 - `free_exchange` and `bound_exchange` for exchange within the respective
   pool family.
 

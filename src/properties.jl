@@ -203,7 +203,7 @@ properties. `free` and `bound` name the available pools in each family.
 `cell` and `compartment` are ordered label axes; `nothing` is appended to each
 and always sorts last. The `layer` axis contains `1:max_layer`, followed by
 `nothing`; layer 1 is the innermost layer. Surface properties have an
-`inside::Bool` axis fixed to `false` and `true`, except for permeability
+`inner::Bool` axis fixed to `false` and `true`, except for permeability
 which has to be identical on both sides.
 Exchange properties have `pool` and `target_pool` axes
 whose families depend on the exchange parameter.
@@ -224,11 +224,12 @@ selectors affects both intracellular and extracellular spaces. Adding any of
 those selectors limits the assignment to intracellular values. Extracellular
 values have the same pool and target-pool axes as their intracellular
 counterparts. Surface-only properties instead apply to both sides of a surface
-unless selected with `inside`; they cannot be assigned to extracellular space.
+unless selected with `inner`; they cannot be assigned to extracellular space.
 A read of a volume property without spatial selectors returns a named tuple
 with `intracellular` and `extracellular` entries.
-`extracellular=true` and `extracellular=false` select either volume side
-explicitly.
+`inner=true` and `inner=false` select the inner and outer surface sides,
+respectively. (This axis is separate from the `extracellular` selector for
+volume properties.)
 """
 mutable struct GlobalProperties
     axes::NamedTuple
@@ -393,7 +394,7 @@ const GlobalParameterLabel = Tuple{
 Pool-ordered, deduplicated parameter vectors built from the label combinations
 used by a geometry for one pool family. `pool_names` stores the names on that
 family's pool axis in index order. `surface_indices[key]` stores the
-outside/inside table indices for `(cell, compartment, layer)`;
+outer/inner table indices for `(cell, compartment, layer)`;
 `volume_indices[key]` stores the volume table index.
 
 Volume table indices are sorted, so that if a spin is inside multiple volumes, it should select the first one.
@@ -471,11 +472,11 @@ function _global_pool_parameters(
     compartment,
     layer,
     context::Symbol;
-    inside=nothing,
+    inner=nothing,
 )
     selectors = (; pool, cell, compartment, layer)
     if context === :surface
-        selectors = merge(selectors, (; inside))
+        selectors = merge(selectors, (; inner))
     end
     base = (
         R1=_global_parameter_value(properties, :R1; selectors...),
@@ -613,7 +614,7 @@ function _empty_global_parameter_table(
     parameters = [
         _global_pool_parameters(
             properties, pool, family, cell, compartment, layer, context;
-            inside=false,
+            inner=false,
         ) for pool in pools
     ]
     row = SVector{length(pools)}(Tuple(parameters))
@@ -626,7 +627,7 @@ end
 Build separate free- and bound-pool lookup tables for the `(cell, compartment,
 layer)` combinations present in a geometry. Labels must already exist in
 `properties`; unused axis labels (including `nothing`) are omitted. Each
-surface table stores values for both sides (`inside=false` and `inside=true`).
+surface table stores values for both sides (`inner=false` and `inner=true`).
 Extracellular values apply only to volume properties; surface properties are
 defined on the two sides of an actual surface.
 """
@@ -659,11 +660,11 @@ function _build_global_parameter_tables(
         SVector{length(pools)}(Tuple([
             _global_pool_parameters(
                 properties, pool, family, cell, compartment, layer,
-                :surface; inside,
+                :surface; inner,
             ) for pool in pools
         ]))
         for (cell, compartment, layer) in surface_keys
-        for inside in (false, true)
+        for inner in (false, true)
     ]
     surface_table = isempty(surface_candidates) ?
         _empty_global_parameter_table(properties, pools, family, :surface) :
@@ -744,7 +745,7 @@ function _property_axis_values(axes::NamedTuple, name::Symbol, axis::Symbol)
         return axes.layer
     elseif axis in _global_label_axes
         return getproperty(axes, axis)
-    elseif axis === :inside
+    elseif axis === :inner
         return (false, true)
     end
     throw(ArgumentError("unknown property axis $axis for $name"))
@@ -754,7 +755,7 @@ function _property_axes(name::Symbol, context::Symbol)
     axes = (:pool, _global_label_axes..., :layer)
     haskey(_global_exchange_pool_families, name) &&
         (axes = (:pool, :target_pool, _global_label_axes..., :layer))
-    context === :surface ? (axes..., :inside) : axes
+    context === :surface ? (axes..., :inner) : axes
 end
 
 function _property_shape(axes::NamedTuple, name::Symbol, context::Symbol)
@@ -819,9 +820,9 @@ function _axis_indices(
     map(valid_axes) do axis
         if !hasproperty(selectors, axis)
             Colon()
-        elseif axis === :inside
+        elseif axis === :inner
             label = getproperty(selectors, axis)
-            label isa Bool || throw(ArgumentError("inside selector must be Bool"))
+            label isa Bool || throw(ArgumentError("inner selector must be Bool"))
             label ? 2 : 1
         else
             label = getproperty(selectors, axis)
@@ -844,7 +845,7 @@ function _property_contexts(name::Symbol, selectors::NamedTuple; write=false)
     property = ALL_PROPERTIES[name]
     has_volume = is_volume_property(property)
     has_surface = is_surface_property(property)
-    if hasproperty(selectors, :inside)
+    if hasproperty(selectors, :inner)
         has_surface || throw(ArgumentError("$name is not a surface property"))
         return (:surface,)
     elseif write
@@ -868,7 +869,7 @@ function _validate_extracellular_selector(name::Symbol, selectors::NamedTuple)
     hasproperty(selectors, :extracellular) && !_has_volume_context(name) &&
         throw(ArgumentError(
             "$name is a surface property and cannot be assigned to extracellular space; " *
-            "use an inside selector to choose a surface side",
+            "use an inner selector to choose a surface side",
         ))
     nothing
 end
@@ -880,7 +881,7 @@ function _property_selection(property::GlobalProperty, selectors::NamedTuple)
     selectors = _merge_selectors(property.selectors, selectors)
     _validate_extracellular_selector(property.name, selectors)
     has_location_selector = any(
-        key -> key in (:cell, :compartment, :layer, :inside),
+        key -> key in (:cell, :compartment, :layer, :inner),
         keys(selectors),
     )
     if hasproperty(selectors, :extracellular)
@@ -889,7 +890,7 @@ function _property_selection(property::GlobalProperty, selectors::NamedTuple)
             "extracellular selector must be Bool",
         ))
         extracellular && has_location_selector && throw(ArgumentError(
-            "extracellular=true cannot be combined with intracellular label or inside selectors",
+            "extracellular=true cannot be combined with intracellular label or inner selectors",
         ))
         return extracellular ?
             _extracellular_selection(property.owner, property.name, selectors) :
@@ -975,17 +976,17 @@ end
 function _set_property_selection!(property::GlobalProperty, value, selectors::NamedTuple)
     selectors = _merge_selectors(property.selectors, selectors)
     _validate_extracellular_selector(property.name, selectors)
-    property.name === :permeability && hasproperty(selectors, :inside) &&
+    property.name === :permeability && hasproperty(selectors, :inner) &&
         throw(ArgumentError(
             "permeability cannot be updated for only one surface side",
         ))
     value isa NamedTuple && !_has_volume_context(property.name) &&
         throw(ArgumentError(
             "paired intracellular/extracellular values are not valid for " *
-            "surface-only property $(property.name); use inside selectors",
+            "surface-only property $(property.name); use inner selectors",
         ))
     has_location_selector = any(
-        key -> key in (:cell, :compartment, :layer, :inside),
+        key -> key in (:cell, :compartment, :layer, :inner),
         keys(selectors),
     )
     selected_location = get(selectors, :extracellular, nothing)
@@ -994,7 +995,7 @@ function _set_property_selection!(property::GlobalProperty, value, selectors::Na
 
     if has_location_selector && selected_location === true
         throw(ArgumentError(
-            "extracellular=true cannot be combined with intracellular label or inside selectors",
+            "extracellular=true cannot be combined with intracellular label or inner selectors",
         ))
     end
 
@@ -1060,17 +1061,17 @@ end
 function _add_property_selection!(property::GlobalProperty, value, selectors::NamedTuple)
     selectors = _merge_selectors(property.selectors, selectors)
     _validate_extracellular_selector(property.name, selectors)
-    property.name === :permeability && hasproperty(selectors, :inside) &&
+    property.name === :permeability && hasproperty(selectors, :inner) &&
         throw(ArgumentError(
             "permeability cannot be updated for only one surface side",
         ))
     value isa NamedTuple && !_has_volume_context(property.name) &&
         throw(ArgumentError(
             "paired intracellular/extracellular increments are not valid for " *
-            "surface-only property $(property.name); use inside selectors",
+            "surface-only property $(property.name); use inner selectors",
         ))
     has_location_selector = any(
-        key -> key in (:cell, :compartment, :layer, :inside),
+        key -> key in (:cell, :compartment, :layer, :inner),
         keys(selectors),
     )
     selected_location = get(selectors, :extracellular, nothing)
@@ -1078,7 +1079,7 @@ function _add_property_selection!(property::GlobalProperty, value, selectors::Na
         throw(ArgumentError("extracellular selector must be Bool"))
     has_location_selector && selected_location === true &&
         throw(ArgumentError(
-            "extracellular=true cannot be combined with intracellular label or inside selectors",
+            "extracellular=true cannot be combined with intracellular label or inner selectors",
         ))
 
     intracellular_value = value
@@ -1259,7 +1260,7 @@ function _show_property_values(
     extracellular_selector = hasproperty(selectors, :extracellular) ?
         selectors.extracellular : nothing
     has_location_selector = any(
-        key -> key in (:cell, :compartment, :layer, :inside),
+        key -> key in (:cell, :compartment, :layer, :inner),
         keys(selectors),
     )
     hasproperty(selectors, :extracellular) &&
@@ -1267,7 +1268,7 @@ function _show_property_values(
     display_property = GlobalProperty(property.owner, property.name, selectors)
     contexts = if extracellular_selector === true
         ()
-    elseif hasproperty(selectors, :inside)
+    elseif hasproperty(selectors, :inner)
         (:surface,)
     else
         values = getfield(property.owner, :values)[property.name]
@@ -1363,7 +1364,7 @@ function _supports_global_selection(
     extracellular = explicit_extracellular ? selectors.extracellular : false
     explicit_extracellular && !(extracellular isa Bool) && return false
     has_spatial_selector = any(
-        key -> key in (:cell, :compartment, :layer, :inside),
+        key -> key in (:cell, :compartment, :layer, :inner),
         keys(selectors),
     )
     if explicit_extracellular && extracellular && has_spatial_selector
@@ -1392,7 +1393,7 @@ function _supports_global_selection(
         contexts = (:surface,)
     else
         property = ALL_PROPERTIES[name]
-        contexts = if hasproperty(selectors, :inside)
+        contexts = if hasproperty(selectors, :inner)
             is_surface_property(property) ? (:surface,) : ()
         else
             Tuple(
@@ -1408,7 +1409,7 @@ function _supports_global_selection(
         all(
             pair -> begin
                 axis, label = pair
-                axis === :inside ? label isa Bool :
+                axis === :inner ? label isa Bool :
                     label in _property_axis_values(
                         getfield(properties, :axes), name, axis,
                     )
