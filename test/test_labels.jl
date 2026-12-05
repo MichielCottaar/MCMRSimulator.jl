@@ -1,4 +1,8 @@
 @testset "Obstruction cell and compartment" begin
+    properties = mr.GlobalProperties(
+        cell=[:neuron],
+        compartment=[:axon, :myelin_layer, :custom_8, :custom_9, :soma],
+    )
     spheres = mr.Spheres(radius=1.0, number=2)
     @test isnothing(spheres.cell.value)
     @test isnothing(spheres.compartment.value)
@@ -8,7 +12,7 @@
     @test spheres.compartment.value == [:axon, :myelin_layer]
     @test_throws ArgumentError (spheres.cell = 5)
     @test_throws ErrorException (spheres.compartment = [:axon])
-    fixed_spheres = mr.Geometries.fix(spheres)
+    fixed_spheres = mr.Geometries.fix(spheres, properties)
     @test getfield.(fixed_spheres.volume.compartment.properties, :value) ==
           [:axon, :myelin_layer]
 
@@ -16,10 +20,11 @@
         radius=1.0, number=2,
         compartment=[:axon, nothing],
     )
-    fixed_optional_spheres = mr.Geometries.fix(optional_spheres)
+    fixed_optional_spheres = mr.Geometries.fix(optional_spheres, properties)
     @test getfield.(fixed_optional_spheres.surface.compartment.properties, :value) ==
           Union{Nothing, Symbol}[:axon, nothing]
-    @test only(fixed_optional_spheres.volume.compartment.properties).value === nothing
+    @test getfield.(fixed_optional_spheres.volume.compartment.properties, :value) ==
+          Union{Nothing, Symbol}[:axon, nothing]
 
     annuli = mr.Annuli(
         inner=0.5, outer=1.0,
@@ -29,7 +34,7 @@
     @test annuli.compartment.value === :axon
     @test annuli.cell.value === :neuron
 
-    fixed = mr.Geometries.fix(annuli)
+    fixed = mr.Geometries.fix(annuli, properties)
     @test fixed.volume.cell.value === :neuron
     @test fixed.surface.compartment.properties[1].value === :axon
     @test fixed.surface.compartment.properties[2].value === :axon
@@ -41,7 +46,7 @@
         connected_to=[0, 1],
         compartment=[:custom_8, :custom_9],
     )
-    fixed_finite_cylinders = mr.Geometries.fix(finite_cylinders)
+    fixed_finite_cylinders = mr.Geometries.fix(finite_cylinders, properties)
     @test getfield.(fixed_finite_cylinders.volume.compartment.properties[1].properties, :value) ==
           [:custom_8, :custom_9]
     @test getfield.(fixed_finite_cylinders.volume.compartment.properties[2].properties, :value) ==
@@ -53,12 +58,13 @@
         number=2,
         compartment=[:axon, :soma],
     )
-    fixed_mesh = mr.Geometries.fix(mesh)
+    fixed_mesh = mr.Geometries.fix(mesh, properties)
     triangle_labels = only(fixed_mesh.surface.compartment.properties).properties
     @test getfield.(triangle_labels, :value) == [:axon, :soma]
-    @test only(fixed_mesh.volume.compartment.properties).value === :axon
+    @test getfield.(fixed_mesh.volume.compartment.properties, :value) ==
+          [:axon, :soma]
 
-    sim = mr.Simulation([], geometry=spheres, verbose=false)
+    sim = mr.Simulation([], geometry=spheres, properties=properties, verbose=false)
     @test mr.volume_labels(mr.Spin(position=[0.0, 0.0, 0.0]), sim) == Set([:axon, :myelin_layer])
     @test mr.volume_labels(mr.Spin(position=[2.0, 0.0, 0.0]), sim) == Set{Symbol}()
     snapshot = mr.Snapshot([[0.0, 0.0, 0.0], [2.0, 0.0, 0.0]])
