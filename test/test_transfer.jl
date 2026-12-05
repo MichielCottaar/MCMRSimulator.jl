@@ -174,15 +174,15 @@ end
     end
     @testset "Correct number of stuck particles for long timesteps" begin
         Random.seed!(1234)
-        geometry = mr.Walls(repeats=1, surface_density=0.5, dwell_time=1.)
+        geometry = mr.Walls(repeats=1, surface_density=0.25, dwell_time=1.)
         sim = mr.Simulation([], diffusivity=3., geometry=geometry, timestep=(size_scale=Inf, ))
         nspins = 10000
         snapshot = mr.evolve(nspins, sim, 0)
         fraction_stuck = sum(mr.stuck.(snapshot)) / nspins
-        @test fraction_stuck ≈ 1//2 rtol=0.05
+        @test fraction_stuck ≈ 1//3 rtol=0.05
         snapshot2 = mr.evolve(snapshot, sim, 300)
         fraction_stuck = sum(mr.stuck.(snapshot2)) / nspins
-        @test fraction_stuck ≈ 1//2 rtol=0.07
+        @test fraction_stuck ≈ 1//3 rtol=0.07
         displacement = mr.position.(snapshot2) .- mr.position.(snapshot)
         for dim in (2, 3)
             @test var([d[dim] for d in displacement]) / (2 * 300) ≈ 2//3 * 3 rtol=0.05  # spends 2/3rd of time as free spin
