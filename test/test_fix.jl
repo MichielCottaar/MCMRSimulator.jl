@@ -269,3 +269,8 @@ end
     @test fixed_bendy_cylinder.geometry isa Repeats.Repeat
     @test first(fixed_bendy_cylinder.geometry.geometry.geometry.geometries) isa Meshes.Mesh
 end
+@testset "fix indexed obstruction global labels" begin
+    indexed_sphere = mr.Spheres(radius=1.)[1]
+    fixed = mr.fix(indexed_sphere)
+    @test fixed isa mr.FixedGeometry
+end

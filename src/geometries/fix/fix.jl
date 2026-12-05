@@ -220,6 +220,15 @@ fix(
     debug=false,
 ) = fix(collect(geometry), tables; debug)
 
+function _append_global_labels!(
+    volume_labels, surface_labels, obstruction::IndexedObstruction,
+)
+    group = ObstructionGroup(
+        obstruction.data, obstruction.index:obstruction.index,
+    )
+    _append_global_labels!(volume_labels, surface_labels, group)
+end
+
 function _append_global_labels!(volume_labels, surface_labels, geometry)
     if geometry isa LiminalGeometry
         for (_, child) in geometry.geometries
