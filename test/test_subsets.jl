@@ -35,6 +35,10 @@ end
     )] == [typeof(mr.FixedBoundPool{1}())]
     @test_throws ArgumentError mr.Subset(bound=true, pool=:water)
     @test_throws ArgumentError mr.get_subset(snapshot, simulation; pool=:unknown)
+    @test_throws ArgumentError mr.Subset(bound=(inner=1,))
+    @test_throws ArgumentError mr.Subset(bound=(unknown=:value,))
+    @test_throws ArgumentError mr.Subset(bound=:bound)
+    @test_throws ArgumentError mr.Subset(label_scope=:enclosing)
 end
 
 @testset "Non-repeating geometry defines the default sampling box" begin
@@ -48,8 +52,12 @@ end
     @test all(all(mr.position(spin) .>= box.lower) && all(mr.position(spin) .<= box.upper) for spin in snapshot)
 end
 @testset "In repeated walled environment with surface density some spins are bound" begin
-    geometry = mr.Walls(position=0., repeats=1., surface_density=0.5, dwell_time=1.)
-    sim = mr.Simulation([], geometry=geometry)
+    geometry = mr.Walls(
+        position=0., repeats=1., surface_density=0.5, dwell_time=1.,
+        cell=:neuron, compartment=:soma,
+    )
+    properties = mr.GlobalProperties(cell=[:neuron], compartment=[:soma])
+    sim = mr.Simulation([], geometry=geometry, properties=properties)
     snapshot = mr.Snapshot(100000, sim)
     @test length(mr.get_subset(snapshot, sim)) == 100000
     @test length(mr.get_subset(snapshot, sim, bound=true)) ≈ 50000 rtol=0.1
@@ -63,10 +71,27 @@ end
     @test mr.stuck(sim, geometry[1], bound_particles[1])
     @test !mr.stuck(sim, mr.Walls(position=0.5, repeats=1.), bound_particles[1])
     @test all(mr.stuck(sim, geometry, mr.Snapshot(bound_particles)))
+    soma_bound = mr.get_subset(
+        snapshot, sim, bound=(cell=:neuron, compartment=:soma),
+    )
+    @test length(soma_bound) == length(bound_particles)
+    @test all(mr.stuck(sim, spin) for spin in soma_bound)
+    outer_bound = mr.get_subset(
+        snapshot, sim, bound=(cell=:neuron, compartment=:soma, inner=false),
+    )
+    inner_bound = mr.get_subset(
+        snapshot, sim, bound=(cell=:neuron, compartment=:soma, inner=true),
+    )
+    @test length(outer_bound) + length(inner_bound) == length(bound_particles)
+    @test all(!spin.reflection.intersection.inside for spin in outer_bound)
+    @test all(spin.reflection.intersection.inside for spin in inner_bound)
 end
 @testset "Testing inside of single sphere" begin
-    geometry = mr.Spheres(position=[0., 0., 0.], radius=1.)
-    sim = mr.Simulation([], geometry=geometry)
+    geometry = mr.Spheres(
+        position=[0., 0., 0.], radius=1., cell=:neuron, compartment=:axon,
+    )
+    properties = mr.GlobalProperties(cell=[:neuron], compartment=[:axon])
+    sim = mr.Simulation([], geometry=geometry, properties=properties)
     snapshot = mr.Snapshot(100000, sim, 1.5)
     fraction = (4/3 * π) / 3^3
     @test length(mr.get_subset(snapshot, sim)) == 100000
@@ -82,6 +107,57 @@ end
     @test all(spin->norm(spin.position) < 1, inside_particles)
     outside_particles = mr.get_subset(snapshot, sim, inside=false)
     @test all(spin->norm(spin.position) > 1, outside_particles)
+    labeled_inside = mr.get_subset(
+        snapshot, sim; cell=:neuron, compartment=:axon,
+    )
+    @test length(labeled_inside) == length(inside_particles)
+    @test length(mr.get_subset(
+        snapshot, sim; cell=:neuron, compartment=:axon, inside=false,
+    )) == length(outside_particles)
+end
+
+@testset "Volume label scope selects primary or any enclosing volume" begin
+    geometry = [
+        mr.Spheres(radius=1., cell=:inner, compartment=:core),
+        mr.Spheres(radius=2., cell=:outer, compartment=:shell),
+    ]
+    properties = mr.GlobalProperties(
+        cell=[:outer, :inner], compartment=[:shell, :core],
+    )
+    simulation = mr.Simulation([], geometry=geometry, properties=properties)
+    snapshot = mr.Snapshot([mr.Spin(position=[0., 0., 0.])])
+
+    @test length(mr.get_subset(snapshot, simulation; cell=:outer)) == 1
+    @test length(mr.get_subset(snapshot, simulation; cell=:inner)) == 0
+    @test length(mr.get_subset(
+        snapshot, simulation; cell=:inner, label_scope=:any,
+    )) == 1
+end
+
+@testset "Combine bound-surface and volume criteria" begin
+    geometry = mr.Spheres(
+        radius=1., cell=:neuron, compartment=:soma,
+        surface_density=0.5, dwell_time=1.,
+    )
+    properties = mr.GlobalProperties(cell=[:neuron], compartment=[:soma])
+    simulation = mr.Simulation([], geometry=geometry, properties=properties)
+    snapshot = mr.Snapshot(10_000, simulation)
+
+    bound_soma = mr.get_subset(
+        snapshot, simulation, bound=(cell=:neuron, compartment=:soma),
+    )
+    bound_soma_inside = mr.get_subset(
+        snapshot, simulation;
+        bound=(cell=:neuron, compartment=:soma), inside=true,
+    )
+    expected = count(
+        spin -> mr.stuck(simulation, spin) && mr.isinside(simulation, spin) > 0,
+        snapshot,
+    )
+    @test length(bound_soma) > 0
+    @test length(bound_soma_inside) == expected
+    @test all(mr.stuck(simulation, spin) for spin in bound_soma_inside)
+    @test all(mr.isinside(simulation, spin) > 0 for spin in bound_soma_inside)
 end
 
 @testset "Use cached inside state for liminal geometry" begin
