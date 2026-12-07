@@ -128,6 +128,7 @@ geometry_field_name(::Union{Property{:dwell_time_from_free}, Property{:dwell_tim
 
 """Name used to store a converted property on fixed geometry."""
 geometry_property_name(property::Property) = geometry_field_name(property)
+geometry_property_name(::Property{:diffusivity}) = :diffusivity
 geometry_property_name(::Property{:dwell_time_from_free}) = :dwell_time_from_free
 geometry_property_name(::Property{:dwell_time_from_bound}) = :dwell_time_from_bound
 

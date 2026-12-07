@@ -908,7 +908,7 @@ end
         hit_volume = only(isinside_fixed(geometry, positions[1]).inside_of)
         other_volume = only(isinside_fixed(geometry, positions[2]).inside_of)
         @test additional_product_factor(
-            geometry.volume.relative_diffusivity, hit_volume, [other_volume],
+            geometry.volume.diffusivity, hit_volume, [other_volume],
             index -> mr.Geometries.Internal.to_property_index(geometry.geometry, index),
             property_test_pool,
         ) == 2.
@@ -925,7 +925,7 @@ end
         shared_hit = only(isinside_fixed(shared_geometry, positions[1]).inside_of)
         shared_other = only(isinside_fixed(shared_geometry, positions[2]).inside_of)
         @test additional_product_factor(
-            shared_geometry.volume.relative_diffusivity, shared_hit, [shared_other],
+            shared_geometry.volume.diffusivity, shared_hit, [shared_other],
             index -> mr.Geometries.Internal.to_property_index(shared_geometry.geometry, index),
             property_test_pool,
         ) == 1.

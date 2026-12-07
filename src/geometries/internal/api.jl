@@ -502,9 +502,8 @@ function (prop::Property{name})(
     base = map(value -> getproperty(value, name), base_values)
     accumulator = accumulate_volume(prop)
     isnothing(accumulator) && return base
-    volume_name = name === :diffusivity ? :relative_diffusivity : name
     local_values = accumulate_value(
-        accumulator, getproperty(geometry.volume, volume_name), geometry, inside, family,
+        accumulator, getproperty(geometry.volume, name), geometry, inside, family,
     )
     if local_values isa Number
         return map(value -> accumulator(value, local_values), base)
@@ -600,11 +599,10 @@ function (prop::Property{name})(
         name,
     )
     accumulator = accumulate_volume(prop)
-    volume_name = name === :diffusivity ? :relative_diffusivity : name
     after_volume = isnothing(accumulator) ? base : accumulator(
         base,
         accumulate_value(
-            accumulator, getproperty(geometry.volume, volume_name), geometry, inside, pool,
+            accumulator, getproperty(geometry.volume, name), geometry, inside, pool,
         ),
     )
     retrieve_surface || return after_volume
@@ -950,7 +948,7 @@ function permeability_probability(
         pool,
     )
     diffusivity_factor = additional_product_factor(
-        geometry.volume.relative_diffusivity,
+        geometry.volume.diffusivity,
         hit_volume,
         inside.inside_of,
         index -> to_property_index(geometry.geometry, index),

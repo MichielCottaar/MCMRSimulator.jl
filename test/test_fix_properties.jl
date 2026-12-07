@@ -13,7 +13,7 @@ const GP = mr.Geometries.Internal.Properties
     @test fixed.volume.R1.value == 2.
     @test fixed.volume.R2 isa GP.GeometryVectorProperties
     @test [leaf.value for leaf in fixed.volume.R2.properties] == [3., 4.]
-    @test [leaf.value for leaf in fixed.volume.relative_diffusivity.properties] == [0.5, 0.8]
+    @test [leaf.value for leaf in fixed.volume.diffusivity.properties] == [0.5, 0.8]
     @test !hasproperty(fixed.volume, :free_index)
     @test fixed.surface.permeability isa GP.GeometryLeafProperties{Float64}
     @test fixed.surface.permeability.value === nothing
