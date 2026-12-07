@@ -85,12 +85,13 @@
     @testset "Permeability timestep target is the maximum pass probability" begin
         internal = mr.Geometries.Internal
         target_probability = 0.5
-        geometry = mr.fix(mr.Spheres(
+        user_geometry = mr.Spheres(
             radius=1.,
             relative_diffusivity=4.,
             volume_density=9.,
             permeability=0.1,
-        ))
+        )
+        geometry = mr.fix(user_geometry)
         timestep = mr.TimeSteps.max_timestep_permeability(geometry, target_probability)
         outside_position = SVector(2., 0., 0.)
         inside_position = SVector(0., 0., 0.)
@@ -115,7 +116,7 @@
 
         @test_throws ArgumentError mr.TimeSteps.max_timestep_permeability(geometry, 1.01)
         @test_throws ArgumentError mr.Simulation(
-            [], geometry=geometry, timestep=(permeability=1.01,),
+            [], geometry=user_geometry, timestep=(permeability=1.01,),
         )
 
         zero_permeability = mr.fix(mr.Spheres(radius=1., permeability=0.))
