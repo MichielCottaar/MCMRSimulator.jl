@@ -23,6 +23,24 @@ const property_test_pool = mr.FixedFreePool{1}()
     @test mr.pool_index(mr.FixedBoundPool{1}()) == 1
     @test mr.pool_index(mr.FixedBoundPool{2}()) == 2
 end
+
+@testset "Family-wide geometry property lookup" begin
+    properties = GeometryPoolProperties(
+        (GeometryLeafProperties(0.3), GeometryLeafProperties(0.7));
+        family=:free,
+    )
+    values, consumed = mr.Geometries.Internal.Properties.get_value(
+        properties, (), :free,
+    )
+    @test values == SVector(0.3, 0.7)
+    @test consumed == ((1, 2), ((), ()))
+
+    nested = GeometryPoolProperties((properties, properties); family=:free)
+    @test_throws ArgumentError mr.Geometries.Internal.Properties.get_value(
+        nested, (), :free,
+    )
+end
+
 get_value(properties, index) = mr.Geometries.Internal.Properties.get_value(properties, index, property_test_pool)
 inside_for_property(geometry, state) = state isa IsInside ? state :
     isinside_fixed(geometry, SVector{3, Float64}(state))
@@ -440,6 +458,19 @@ end
     @test simulation.geometry.free_parameter_tables.volume_indices ==
           fixed.free_parameter_tables.volume_indices
     @test !occursin("D=", sprint(show, simulation))
+end
+
+@testset "Family-wide property lookup" begin
+    properties = mr.GlobalProperties(
+        free=[:a, :b], bound=Symbol[],
+    )
+    properties.volume_density[pool=:a, extracellular=true] = 0.3
+    properties.volume_density[pool=:b, extracellular=true] = 0.7
+    geometry = fix(mr.Spheres(radius=1.), properties)
+    @test mr.volume_density(:free, geometry, IsInside(nothing)) == SVector(0.3, 0.7)
+    @test mr.volume_density(
+        :free, geometry, IsInside((1,), ((1,),)),
+    ) == SVector(1., 1.)
 end
 
 @testset "Global parameter tables provide property defaults" begin

@@ -446,7 +446,7 @@ function accumulate_value(
     properties::Properties.GeometryProperties,
     geometry::FixedGeometry,
     inside::IsInside,
-    pool::FixedPool,
+    pool::Union{FixedPool, Symbol},
 )
     property_indices = isnothing(inside.inside_of) ? () :
         isnothing(inside.property_indices) ?
@@ -463,6 +463,53 @@ function get_value(
     pool::FixedPool,
 )
     first(Properties.get_value(properties, collision.property_indices, pool))
+end
+
+_family_tables(geometry::FixedGeometry, ::Val{:free}) = geometry.free_parameter_tables
+_family_tables(geometry::FixedGeometry, ::Val{:bound}) = geometry.bound_parameter_tables
+
+function _family_global_default(geometry::FixedGeometry, inside::IsInside, family::Symbol)
+    tables = _family_tables(geometry, Val(family))
+    isnothing(tables) && return nothing
+    indices = isnothing(inside.inside_of) ? () :
+        isnothing(inside.property_indices) ?
+            sorted_property_indices(geometry, inside.inside_of) : inside.property_indices
+    if isempty(indices)
+        return tables.extracellular
+    end
+    index_tree = family === :free ? geometry.volume.free_index : geometry.volume.bound_index
+    table_index = minimum(first(Properties.get_value(index_tree, index, nothing)) for index in indices)
+    tables.volume[table_index]
+end
+
+function (prop::Property{name})(
+    family::Symbol,
+    geometry::FixedGeometry,
+    inside::IsInside,
+    collision=nothing,
+) where {name}
+    family in (:free, :bound) || throw(ArgumentError("pool family must be :free or :bound"))
+    isnothing(collision) || throw(ArgumentError(
+        "family-wide property lookup is only supported for volume properties",
+    ))
+    is_volume_property(prop) || throw(ArgumentError(
+        "Cannot retrieve surface property $name without providing a collision",
+    ))
+    base_values = _family_global_default(geometry, inside, family)
+    isnothing(base_values) && throw(ArgumentError(
+        "family-wide property lookup requires GlobalParameterTables",
+    ))
+    base = map(value -> getproperty(value, name), base_values)
+    accumulator = accumulate_volume(prop)
+    isnothing(accumulator) && return base
+    volume_name = name === :diffusivity ? :relative_diffusivity : name
+    local_values = accumulate_value(
+        accumulator, getproperty(geometry.volume, volume_name), geometry, inside, family,
+    )
+    if local_values isa Number
+        return map(value -> accumulator(value, local_values), base)
+    end
+    accumulator.(base, local_values)
 end
 
 function _replace_optional_components(

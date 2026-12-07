@@ -106,6 +106,29 @@ end
 
 get_value(properties::GeometryLeafProperties, ::Tuple, ::Union{Nothing, FixedPool}) = (properties.value, ())
 
+_family_child_indices(properties::GeometryPoolProperties{S, P, :free}, ::Val{:free}) where {S, P} =
+    Tuple(eachindex(properties.properties))
+_family_child_indices(::GeometryPoolProperties{S, P, :free}, ::Val{:bound}) where {S, P} = ()
+_family_child_indices(::GeometryPoolProperties{S, P, :bound}, ::Val{:free}) where {S, P} = ()
+_family_child_indices(properties::GeometryPoolProperties{S, P, :bound}, ::Val{:bound}) where {S, P} =
+    Tuple(eachindex(properties.properties))
+_family_child_indices(::GeometryPoolProperties{S, P, :both, NF}, ::Val{:free}) where {S, P, NF} =
+    Tuple(1:NF)
+_family_child_indices(properties::GeometryPoolProperties{S, P, :both, NF}, ::Val{:bound}) where {S, P, NF} =
+    Tuple((NF + 1):length(properties.properties))
+
+function get_value(properties::GeometryPoolProperties, index::Tuple, family::Symbol)
+    family in (:free, :bound) || throw(ArgumentError("pool family must be :free or :bound"))
+    child_indices = _family_child_indices(properties, Val(family))
+    isempty(child_indices) && return (SVector{0, eltype(properties)}(), ())
+    results = map(child_index -> get_value(
+        properties.properties[child_index], index, nothing,
+    ), child_indices)
+    values = map(first, results)
+    consumed = map(last, results)
+    SVector{length(child_indices)}(values), (child_indices, consumed)
+end
+
 function _pool_property_index(::GeometryPoolProperties{S, P, F}, pool::FixedFreePool) where {S, P, F}
     F === :bound && throw(ArgumentError("free pool used with bound-only geometry properties"))
     pool_index(pool)
@@ -145,6 +168,17 @@ function get_value(properties::GeometryProperties, index::Tuple, pool::Union{Not
     value, (child_index, consumed...)
 end
 
+function get_value(properties::GeometryLeafProperties, ::Tuple, ::Symbol)
+    properties.value, ()
+end
+
+function get_value(properties::GeometryProperties, index::Tuple, family::Symbol)
+    isempty(index) && throw(ArgumentError("property index is empty for a nested property"))
+    child_index = index[1]
+    value, consumed = get_value(properties.properties[child_index], Base.tail(index), family)
+    value, (child_index, consumed...)
+end
+
 """Combine each distinct property-tree leaf once for the requested pool."""
 _identity_value(::typeof(+), ::Type{T}) where {T} = zero(T)
 _identity_value(::typeof(*), ::Type{T}) where {T} = one(T)
@@ -157,7 +191,7 @@ _identity_value(::typeof(+), ::Type{SVector{N, T}}) where {N, T} =
 _identity_value(::typeof(*), ::Type{SVector{N, T}}) where {N, T} =
     SVector{N}(ntuple(_ -> _identity_value(*, T), N))
 
-function _combine_values(combine, initial, properties::GeometryProperties, indices, pool::Union{Nothing, FixedPool})
+function _combine_values(combine, initial, properties::GeometryProperties, indices, pool::Union{Nothing, FixedPool, Symbol})
     total = initial
     previous = nothing
     for index in indices
@@ -167,18 +201,20 @@ function _combine_values(combine, initial, properties::GeometryProperties, indic
         if isnothing(value)
             continue
         end
-        total = map(total, value) do t, v
-            if isnothing(v)
-                t
-            else
-                combine(t, v)
+        total = if total isa AbstractArray && !(value isa AbstractArray)
+            map(t -> isnothing(value) ? t : combine(t, value), total)
+        elseif value isa AbstractArray && !(total isa AbstractArray)
+            map(v -> isnothing(v) ? total : combine(total, v), value)
+        else
+            map(total, value) do t, v
+                isnothing(v) ? t : combine(t, v)
             end
         end
     end
     total
 end
 
-sum_values(properties::GeometryProperties, indices, pool::Union{Nothing, FixedPool}) =
+sum_values(properties::GeometryProperties, indices, pool::Union{Nothing, FixedPool, Symbol}) =
     _combine_values(+, _identity_value(+, eltype(properties)), properties, indices, pool)
 
 """
@@ -219,7 +255,7 @@ function additional_product_factor(
     inside_hit_volume ? inv(value) : value
 end
 
-prod_values(properties::GeometryProperties, indices, pool::Union{Nothing, FixedPool}) =
+prod_values(properties::GeometryProperties, indices, pool::Union{Nothing, FixedPool, Symbol}) =
     _combine_values(*, _identity_value(*, eltype(properties)), properties, indices, pool)
 
 end
