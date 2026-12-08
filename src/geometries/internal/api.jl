@@ -447,12 +447,17 @@ function accumulate_value(
     geometry::FixedGeometry,
     inside::IsInside,
     pool::Union{FixedPool, Symbol},
+    initial,
 )
     property_indices = isnothing(inside.inside_of) ? () :
         isnothing(inside.property_indices) ?
             sorted_property_indices(geometry, inside.inside_of) : inside.property_indices
-    accumulator === (+) && return sum_values(properties, property_indices, pool)
-    accumulator === (*) && return prod_values(properties, property_indices, pool)
+    accumulator === (+) && return sum_values(
+        properties, property_indices, pool; initial,
+    )
+    accumulator === (*) && return prod_values(
+        properties, property_indices, pool; initial,
+    )
     throw(ArgumentError("unsupported volume-property accumulator: $accumulator"))
 end
 
@@ -502,13 +507,10 @@ function (prop::Property{name})(
     base = map(value -> getproperty(value, name), base_values)
     accumulator = accumulate_volume(prop)
     isnothing(accumulator) && return base
-    local_values = accumulate_value(
+    return accumulate_value(
         accumulator, getproperty(geometry.volume, name), geometry, inside, family,
+        base,
     )
-    if local_values isa Number
-        return map(value -> accumulator(value, local_values), base)
-    end
-    accumulator.(base, local_values)
 end
 
 function _replace_optional_components(
@@ -599,11 +601,13 @@ function (prop::Property{name})(
         name,
     )
     accumulator = accumulate_volume(prop)
-    after_volume = isnothing(accumulator) ? base : accumulator(
+    after_volume = isnothing(accumulator) ? base : accumulate_value(
+        accumulator,
+        getproperty(geometry.volume, name),
+        geometry,
+        inside,
+        pool,
         base,
-        accumulate_value(
-            accumulator, getproperty(geometry.volume, name), geometry, inside, pool,
-        ),
     )
     retrieve_surface || return after_volume
 

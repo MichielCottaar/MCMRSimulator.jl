@@ -41,6 +41,27 @@ end
     )
 end
 
+@testset "Accumulation preserves source and target pool axes" begin
+    optional_vector(values...) =
+        SVector{2, Union{Nothing, Float64}}(values)
+    pool_properties = GeometryPoolProperties(
+        (
+            GeometryLeafProperties(optional_vector(2., nothing)),
+            GeometryLeafProperties(optional_vector(nothing, 3.)),
+        );
+        family=:free,
+    )
+    properties = GeometryTupleProperties((
+        pool_properties,
+        GeometryLeafProperties(optional_vector(5., 7.)),
+    ))
+    initial = SVector(SVector(11., 13.), SVector(17., 19.))
+    result = mr.Geometries.Internal.Properties.prod_values(
+        properties, ((1,), (2,)), :free; initial,
+    )
+    @test result == SVector(SVector(110., 91.), SVector(85., 399.))
+end
+
 get_value(properties, index) = mr.Geometries.Internal.Properties.get_value(properties, index, property_test_pool)
 inside_for_property(geometry, state) = state isa IsInside ? state :
     isinside_fixed(geometry, SVector{3, Float64}(state))

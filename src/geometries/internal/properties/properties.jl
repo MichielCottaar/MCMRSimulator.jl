@@ -191,6 +191,29 @@ _identity_value(::typeof(+), ::Type{SVector{N, T}}) where {N, T} =
 _identity_value(::typeof(*), ::Type{SVector{N, T}}) where {N, T} =
     SVector{N}(ntuple(_ -> _identity_value(*, T), N))
 
+_array_depth(::Type) = 0
+_array_depth(::Type{<:AbstractArray{T}}) where {T} = 1 + _array_depth(T)
+
+_combine_contribution(combine, total, value::Nothing) = total
+
+function _combine_contribution(
+    combine,
+    total,
+    value,
+)
+    depth_total = _array_depth(typeof(total)) 
+    depth_value = _array_depth(typeof(value))
+    if iszero(depth_total) && iszero(depth_value)
+        combine(total, value)
+    elseif depth_total == depth_value
+        map((t, v) -> _combine_contribution(combine, t, v), total, value)
+    elseif depth_total > depth_value
+        map(t -> _combine_contribution(combine, t, value), total)
+    else
+        error("New values cannot have a greater depth of embedded vectors than original depth")
+    end
+end
+
 function _combine_values(combine, initial, properties::GeometryProperties, indices, pool::Union{Nothing, FixedPool, Symbol})
     total = initial
     previous = nothing
@@ -201,21 +224,17 @@ function _combine_values(combine, initial, properties::GeometryProperties, indic
         if isnothing(value)
             continue
         end
-        total = if total isa AbstractArray && !(value isa AbstractArray)
-            map(t -> isnothing(value) ? t : combine(t, value), total)
-        elseif value isa AbstractArray && !(total isa AbstractArray)
-            map(v -> isnothing(v) ? total : combine(total, v), value)
-        else
-            map(total, value) do t, v
-                isnothing(v) ? t : combine(t, v)
-            end
-        end
+        total = _combine_contribution(combine, total, value)
     end
     total
 end
 
-sum_values(properties::GeometryProperties, indices, pool::Union{Nothing, FixedPool, Symbol}) =
-    _combine_values(+, _identity_value(+, eltype(properties)), properties, indices, pool)
+sum_values(
+    properties::GeometryProperties,
+    indices,
+    pool::Union{Nothing, FixedPool, Symbol};
+    initial=_identity_value(+, eltype(properties)),
+) = _combine_values(+, initial, properties, indices, pool)
 
 """
     additional_product_factor(properties, hit_volume, already_inside, to_property_index)
@@ -255,7 +274,11 @@ function additional_product_factor(
     inside_hit_volume ? inv(value) : value
 end
 
-prod_values(properties::GeometryProperties, indices, pool::Union{Nothing, FixedPool, Symbol}) =
-    _combine_values(*, _identity_value(*, eltype(properties)), properties, indices, pool)
+prod_values(
+    properties::GeometryProperties,
+    indices,
+    pool::Union{Nothing, FixedPool, Symbol};
+    initial=_identity_value(*, eltype(properties)),
+) = _combine_values(*, initial, properties, indices, pool)
 
 end
