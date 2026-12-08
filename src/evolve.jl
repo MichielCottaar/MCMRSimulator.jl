@@ -805,7 +805,7 @@ function _advance_free!(spin, pool::FixedFreePool, inside, reflection, phit,
     while budget > 0
         collision = detect_intersection(simulation.geometry, spin.position, new_pos, phit, spin.isinside)
         exchange_rates = free_exchange(pool, simulation.geometry, inside) .*
-            volume_density(:free, simulation.geometry, inside)
+            volume_density(Val(:free), simulation.geometry, inside)
         free_pools = iter_pools(Val(:free), simulation.geometry)
         exchange_fraction = _exchange_time(exchange_rates) / parts.duration
         collision_fraction = isnothing(collision) ? 1. :

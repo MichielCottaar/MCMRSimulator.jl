@@ -473,7 +473,7 @@ end
 _family_tables(geometry::FixedGeometry, ::Val{:free}) = geometry.free_parameter_tables
 _family_tables(geometry::FixedGeometry, ::Val{:bound}) = geometry.bound_parameter_tables
 
-function _family_global_default(geometry::FixedGeometry, inside::IsInside, family::Symbol)
+function _family_global_default(geometry::FixedGeometry, inside::IsInside, ::Val{family}) where {family}
     tables = _family_tables(geometry, Val(family))
     isnothing(tables) && return nothing
     indices = isnothing(inside.inside_of) ? () :
@@ -488,11 +488,11 @@ function _family_global_default(geometry::FixedGeometry, inside::IsInside, famil
 end
 
 function (prop::Property{name})(
-    family::Symbol,
+    ::Val{family},
     geometry::FixedGeometry,
     inside::IsInside,
     collision=nothing,
-) where {name}
+) where {name, family}
     family in (:free, :bound) || throw(ArgumentError("pool family must be :free or :bound"))
     isnothing(collision) || throw(ArgumentError(
         "family-wide property lookup is only supported for volume properties",
@@ -500,7 +500,7 @@ function (prop::Property{name})(
     is_volume_property(prop) || throw(ArgumentError(
         "Cannot retrieve surface property $name without providing a collision",
     ))
-    base_values = _family_global_default(geometry, inside, family)
+    base_values = _family_global_default(geometry, inside, Val(family))
     isnothing(base_values) && throw(ArgumentError(
         "family-wide property lookup requires GlobalParameterTables",
     ))

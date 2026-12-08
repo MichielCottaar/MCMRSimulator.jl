@@ -486,12 +486,12 @@ end
         free=[:a, :b], bound=Symbol[],
     )
     properties.volume_density[pool=:a, extracellular=true] = 0.3
-    properties.volume_density[pool=:b, extracellular=true] = 0.7
+    properties.volume_density[pool=:b, extracellular=false] = 0.7
     geometry = fix(mr.Spheres(radius=1.), properties)
-    @test mr.volume_density(:free, geometry, IsInside(nothing)) == SVector(0.3, 0.7)
+    @test mr.volume_density(Val(:free), geometry, IsInside(nothing)) == SVector(0.3, 1.)
     @test mr.volume_density(
-        :free, geometry, IsInside((1,), ((1,),)),
-    ) == SVector(1., 1.)
+        Val(:free), geometry, IsInside((1,), ((1,),)),
+    ) == SVector(1., 0.7)
 end
 
 @testset "Global parameter tables provide property defaults" begin
