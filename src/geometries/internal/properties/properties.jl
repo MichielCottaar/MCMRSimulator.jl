@@ -117,9 +117,13 @@ _family_child_indices(::GeometryPoolProperties{S, P, :both, NF}, ::Val{:free}) w
 _family_child_indices(properties::GeometryPoolProperties{S, P, :both, NF}, ::Val{:bound}) where {S, P, NF} =
     Tuple((NF + 1):length(properties.properties))
 
-function get_value(properties::GeometryPoolProperties, index::Tuple, family::Symbol)
-    family in (:free, :bound) || throw(ArgumentError("pool family must be :free or :bound"))
-    child_indices = _family_child_indices(properties, Val(family))
+_is_pool_family(::Val{:free}) = true
+_is_pool_family(::Val{:bound}) = true
+_is_pool_family(::Val) = false
+
+function get_value(properties::GeometryPoolProperties, index::Tuple, family::Val)
+    _is_pool_family(family) || throw(ArgumentError("pool family must be :free or :bound"))
+    child_indices = _family_child_indices(properties, family)
     isempty(child_indices) && return (SVector{0, eltype(properties)}(), ())
     results = map(child_index -> get_value(
         properties.properties[child_index], index, nothing,
@@ -161,22 +165,18 @@ get_value(::GeometryPoolProperties, ::Tuple, ::Nothing) = throw(ArgumentError(
     "a fixed pool is required to look up pool-indexed geometry properties",
 ))
 
-function get_value(properties::GeometryProperties, index::Tuple, pool::Union{Nothing, FixedPool})
+function _get_nested_value(properties::GeometryProperties, index::Tuple, selector)
     isempty(index) && throw(ArgumentError("property index is empty for a nested property"))
     child_index = index[1]
-    value, consumed = get_value(properties.properties[child_index], Base.tail(index), pool)
+    value, consumed = get_value(properties.properties[child_index], Base.tail(index), selector)
     value, (child_index, consumed...)
 end
 
-function get_value(properties::GeometryLeafProperties, ::Tuple, ::Symbol)
+get_value(properties::GeometryProperties, index::Tuple, selector::Union{Nothing, FixedPool},) = _get_nested_value(properties, index, selector)
+get_value(properties::GeometryProperties, index::Tuple, selector::Val) = _get_nested_value(properties, index, selector)
+
+function get_value(properties::GeometryLeafProperties, ::Tuple, ::Val)
     properties.value, ()
-end
-
-function get_value(properties::GeometryProperties, index::Tuple, family::Symbol)
-    isempty(index) && throw(ArgumentError("property index is empty for a nested property"))
-    child_index = index[1]
-    value, consumed = get_value(properties.properties[child_index], Base.tail(index), family)
-    value, (child_index, consumed...)
 end
 
 """Combine each distinct property-tree leaf once for the requested pool."""
@@ -214,7 +214,7 @@ function _combine_contribution(
     end
 end
 
-function _combine_values(combine, initial, properties::GeometryProperties, indices, pool::Union{Nothing, FixedPool, Symbol})
+function _combine_values(combine, initial, properties::GeometryProperties, indices, pool::Union{Nothing, FixedPool, Val})
     total = initial
     previous = nothing
     for index in indices
@@ -232,7 +232,7 @@ end
 sum_values(
     properties::GeometryProperties,
     indices,
-    pool::Union{Nothing, FixedPool, Symbol};
+    pool::Union{Nothing, FixedPool, Val};
     initial=_identity_value(+, eltype(properties)),
 ) = _combine_values(+, initial, properties, indices, pool)
 
@@ -277,7 +277,7 @@ end
 prod_values(
     properties::GeometryProperties,
     indices,
-    pool::Union{Nothing, FixedPool, Symbol};
+    pool::Union{Nothing, FixedPool, Val};
     initial=_identity_value(*, eltype(properties)),
 ) = _combine_values(*, initial, properties, indices, pool)
 

@@ -30,14 +30,14 @@ end
         family=:free,
     )
     values, consumed = mr.Geometries.Internal.Properties.get_value(
-        properties, (), :free,
+        properties, (), Val(:free),
     )
     @test values == SVector(0.3, 0.7)
     @test consumed == ((1, 2), ((), ()))
 
     nested = GeometryPoolProperties((properties, properties); family=:free)
     @test_throws ArgumentError mr.Geometries.Internal.Properties.get_value(
-        nested, (), :free,
+        nested, (), Val(:free),
     )
 end
 
@@ -57,7 +57,7 @@ end
     ))
     initial = SVector(SVector(11., 13.), SVector(17., 19.))
     result = mr.Geometries.Internal.Properties.prod_values(
-        properties, ((1,), (2,)), :free; initial,
+        properties, ((1,), (2,)), Val(:free); initial,
     )
     @test result == SVector(SVector(110., 91.), SVector(85., 399.))
 end
@@ -582,6 +582,12 @@ end
         first(internal.all_property_indices(explicit_surface.geometry));
         inside=true,
     ) == 0.9
+    explicit_surface_collision = internal.Intersection(
+        0.5, (1,), (), SVector(1., 0., 0.), true, false,
+    )
+    @test mr.permeability(
+        Val(:free), explicit_surface, inside, explicit_surface_collision,
+    ) == SVector(0.9)
 
     outside_surface = internal.Intersection(
         0.5, (1,), (), SVector(1., 0., 0.), false, false,
@@ -591,6 +597,8 @@ end
     )
     @test mr.R1(bound_pool, fixed, outside, outside_surface) == 0.6
     @test mr.R1(bound_pool, fixed, inside, inside_surface) == 0.7
+    @test mr.R1(Val(:bound), fixed, outside, outside_surface) == SVector(0.6)
+    @test mr.R1(Val(:bound), fixed, inside, inside_surface) == SVector(0.7)
 end
 
 @testset "Volume factors" begin

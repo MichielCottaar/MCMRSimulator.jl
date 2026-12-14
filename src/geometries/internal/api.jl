@@ -446,7 +446,7 @@ function accumulate_value(
     properties::Properties.GeometryProperties,
     geometry::FixedGeometry,
     inside::IsInside,
-    pool::Union{FixedPool, Symbol},
+    pool::Union{FixedPool, Val},
     initial,
 )
     property_indices = isnothing(inside.inside_of) ? () :
@@ -465,53 +465,13 @@ end
 function get_value(
     properties::Properties.GeometryProperties,
     collision::Intersection,
-    pool::FixedPool,
+    pool::Union{FixedPool, Val},
 )
     first(Properties.get_value(properties, collision.property_indices, pool))
 end
 
 _family_tables(geometry::FixedGeometry, ::Val{:free}) = geometry.free_parameter_tables
 _family_tables(geometry::FixedGeometry, ::Val{:bound}) = geometry.bound_parameter_tables
-
-function _family_global_default(geometry::FixedGeometry, inside::IsInside, ::Val{family}) where {family}
-    tables = _family_tables(geometry, Val(family))
-    isnothing(tables) && return nothing
-    indices = isnothing(inside.inside_of) ? () :
-        isnothing(inside.property_indices) ?
-            sorted_property_indices(geometry, inside.inside_of) : inside.property_indices
-    if isempty(indices)
-        return tables.extracellular
-    end
-    index_tree = family === :free ? geometry.volume.free_index : geometry.volume.bound_index
-    table_index = minimum(first(Properties.get_value(index_tree, index, nothing)) for index in indices)
-    tables.volume[table_index]
-end
-
-function (prop::Property{name})(
-    ::Val{family},
-    geometry::FixedGeometry,
-    inside::IsInside,
-    collision=nothing,
-) where {name, family}
-    family in (:free, :bound) || throw(ArgumentError("pool family must be :free or :bound"))
-    isnothing(collision) || throw(ArgumentError(
-        "family-wide property lookup is only supported for volume properties",
-    ))
-    is_volume_property(prop) || throw(ArgumentError(
-        "Cannot retrieve surface property $name without providing a collision",
-    ))
-    base_values = _family_global_default(geometry, inside, Val(family))
-    isnothing(base_values) && throw(ArgumentError(
-        "family-wide property lookup requires GlobalParameterTables",
-    ))
-    base = map(value -> getproperty(value, name), base_values)
-    accumulator = accumulate_volume(prop)
-    isnothing(accumulator) && return base
-    return accumulate_value(
-        accumulator, getproperty(geometry.volume, name), geometry, inside, family,
-        base,
-    )
-end
 
 function _replace_optional_components(
     base::SVector{N, T},
@@ -526,54 +486,60 @@ _global_parameter_table(geometry::FixedGeometry, pool::FixedFreePool) =
 _global_parameter_table(geometry::FixedGeometry, pool::FixedBoundPool) =
     (geometry.bound_parameter_tables, pool_index(pool))
 
+
+_get_family_value(::Val{T}) where {T} = Val(T)
+_get_family_value(::FixedFreePool) = Val(:free)
+_get_family_value(::FixedBoundPool) = Val(:bound)
+_is_pool_family(::Val{:free}) = true
+_is_pool_family(::Val{:bound}) = true
+_is_pool_family(::Val) = false
+
 function _global_default_value(
-    pool::FixedPool,
+    pool::Union{FixedPool, Val},
     geometry::FixedGeometry,
     inside::IsInside,
-    ::Nothing
+    collision
 )
-    tables, pool_index = _global_parameter_table(geometry, pool)
-    isnothing(tables) && return pool
-    
-    property_indices = isnothing(inside.inside_of) ? () :
-        isnothing(inside.property_indices) ?
-            sorted_property_indices(geometry, inside.inside_of) :
-            inside.property_indices
-    if isempty(property_indices)
-        return tables.extracellular[pool_index]
+    family = _get_family_value(pool)
+    _is_pool_family(family) || throw(ArgumentError("pool family must be :free or :bound"))
+    tables = _family_tables(geometry, family)
+    isnothing(tables) && return pool isa Val ? nothing : pool
+
+    if isnothing(collision)
+        indices = isnothing(inside.inside_of) ? () :
+            isnothing(inside.property_indices) ?
+                sorted_property_indices(geometry, inside.inside_of) :
+                inside.property_indices
+        tables_for_region = if isempty(indices)
+            tables.extracellular
+        else
+            index_tree = family isa Val{:free} ? geometry.volume.free_index : geometry.volume.bound_index
+            table_index = minimum(
+                first(Properties.get_value(index_tree, index, nothing)) for index in indices
+            )
+            tables.volume[table_index]
+        end
+        return pool isa Val ? tables_for_region : tables_for_region[pool_index(pool)]
     end
-    index_tree = pool isa FixedFreePool ? geometry.volume.free_index : geometry.volume.bound_index
-    table_index = minimum(
-        first(Properties.get_value(index_tree, property_index, nothing))
-        for property_index in property_indices
-    )
-    return tables.volume[table_index][pool_index]
-end
 
-function _global_default_value(
-    pool::FixedPool,
-    geometry::FixedGeometry,
-    ::IsInside,
-    collision,
-)
-    tables, pool_index = _global_parameter_table(geometry, pool)
-    isnothing(tables) && return pool
-
-    index_tree = pool isa FixedFreePool ? geometry.surface.free_indices : geometry.surface.bound_indices
-    table_indices = first(Properties.get_value(
-        index_tree, collision.property_indices, nothing,
-    ))
+    index_tree = family isa Val{:free} ? geometry.surface.free_indices : geometry.surface.bound_indices
+    table_indices = first(Properties.get_value(index_tree, collision.property_indices, nothing))
     table_index = table_indices[collision.inside ? 2 : 1]
-    tables.surface[table_index][pool_index]
+    values = tables.surface[table_index]
+    pool isa Val ? values : values[pool_index(pool)]
 end
 
-function (prop::Property{name})(
-    pool::FixedPool,
+function _property_value(
+    prop::Property{name},
+    pool::Union{FixedPool, Val},
     geometry::FixedGeometry,
     inside::IsInside,
-    collision=nothing,
+    collision,
 ) where {name}
     retrieve_surface = !isnothing(collision)
+    family = _get_family_value(pool)
+    family_lookup = pool isa Val
+    _is_pool_family(family) || throw(ArgumentError("pool family must be :free or :bound"))
     if !retrieve_surface && !is_volume_property(prop)
         throw(ArgumentError(
             "Cannot retrieve surface property $name without providing a collision",
@@ -596,31 +562,43 @@ function (prop::Property{name})(
         return gap_value(prop, geometry)
     end
 
-    base = getproperty(
-        _global_default_value(pool, geometry, inside, collision),
-        name,
-    )
+    defaults = _global_default_value(pool, geometry, inside, collision)
+    isnothing(defaults) && family_lookup && throw(ArgumentError(
+        "family-wide property lookup requires GlobalParameterTables",
+    ))
+    base = family_lookup ? map(value -> getproperty(value, name), defaults) :
+        getproperty(defaults, name)
     accumulator = accumulate_volume(prop)
-    after_volume = isnothing(accumulator) ? base : accumulate_value(
-        accumulator,
-        getproperty(geometry.volume, name),
-        geometry,
-        inside,
-        pool,
-        base,
-    )
+    after_volume = if isnothing(accumulator) || !is_volume_property(prop)
+        base
+    else
+        accumulate_value(
+            accumulator, getproperty(geometry.volume, name), geometry, inside,
+            family, base,
+        )
+    end
     retrieve_surface || return after_volume
 
-    surface_value = get_value(getproperty(geometry.surface, name), collision, pool)
+    surface_value = family_lookup ?
+        get_value(getproperty(geometry.surface, name), collision, family) :
+        get_value(getproperty(geometry.surface, name), collision, pool)
     if isnothing(surface_value)
         return isnothing(accumulator) ? base : after_volume
     end
-    surface_value = _replace_optional_components(base, surface_value)
+    surface_value = family_lookup ?
+        map((b, v) -> _replace_optional_components(b, v), base, surface_value) :
+        _replace_optional_components(base, surface_value)
     if isnothing(accumulator)
         return surface_value
     end
     accumulator(after_volume, surface_value)
 end
+
+(prop::Property)(pool::FixedPool, geometry::FixedGeometry, inside::IsInside, collision=nothing) =
+    _property_value(prop, pool, geometry, inside, collision)
+
+(prop::Property)(pool::Val, geometry::FixedGeometry, inside::IsInside, collision=nothing) =
+    _property_value(prop, pool, geometry, inside, collision)
 
 function gap_value(prop::Property, geometry::FixedGeometry)
     free_count = _pool_count(geometry.free_parameter_tables)
