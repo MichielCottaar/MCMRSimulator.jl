@@ -376,23 +376,16 @@ IsInside(indices) = IsInside(indices, nothing)
 Return the set of non-`nothing` compartments for the volumes containing `inside`.
 """
 function volume_labels(fixed_geometry::FixedGeometry, inside::IsInside)
-    property_indices = if !isnothing(inside.property_indices)
-        inside.property_indices
-    elseif !isnothing(inside.inside_of)
-        sorted_property_indices(fixed_geometry, inside.inside_of)
-    else
-        ()
-    end
+    indices = property_indices(fixed_geometry, inside)
     labels = Set{Symbol}()
-    for index in property_indices
+    for index in indices
         label = first(Properties.get_value(fixed_geometry.volume.compartment, index, nothing))
         isnothing(label) || push!(labels, label)
     end
     labels
 end
 
-function inside_labels(fixed_geometry::FixedGeometry, inside_indices)
-    property_indices = sorted_property_indices(fixed_geometry, inside_indices)
+function _inside_labels(fixed_geometry::FixedGeometry, property_indices)
     labels = map(property_indices) do index
         cell = first(Properties.get_value(fixed_geometry.volume.cell, index, nothing))
         compartment = first(Properties.get_value(
@@ -412,8 +405,10 @@ function inside_labels(fixed_geometry::FixedGeometry, inside_indices)
     labels
 end
 
+inside_labels(fixed_geometry::FixedGeometry, inside_indices) =
+    _inside_labels(fixed_geometry, sorted_property_indices(fixed_geometry, inside_indices))
 inside_labels(fixed_geometry::FixedGeometry, inside::IsInside) =
-    inside_labels(fixed_geometry, inside.inside_of)
+    _inside_labels(fixed_geometry, property_indices(fixed_geometry, inside))
 
 function property_cache_type(geometry::FixedGeometry)
     index_type = inside_indices_eltype(typeof(geometry.geometry))
@@ -433,6 +428,12 @@ function sorted_property_indices(geometry::FixedGeometry, indices)
     update_property_indices!(property_cache_type(geometry)(), geometry, indices)
 end
 
+function property_indices(geometry::FixedGeometry, inside::IsInside)
+    !isnothing(inside.property_indices) && return inside.property_indices
+    isnothing(inside.inside_of) && return ()
+    sorted_property_indices(geometry, inside.inside_of)
+end
+
 """Accumulate a volume property over the obstructions containing `inside`."""
 function accumulate_value(
     accumulator,
@@ -442,14 +443,12 @@ function accumulate_value(
     pool::Union{FixedPool, Val},
     initial,
 )
-    property_indices = isnothing(inside.inside_of) ? () :
-        isnothing(inside.property_indices) ?
-            sorted_property_indices(geometry, inside.inside_of) : inside.property_indices
+    indices = property_indices(geometry, inside)
     accumulator === (+) && return sum_values(
-        properties, property_indices, pool; initial,
+        properties, indices, pool; initial,
     )
     accumulator === (*) && return prod_values(
-        properties, property_indices, pool; initial,
+        properties, indices, pool; initial,
     )
     throw(ArgumentError("unsupported volume-property accumulator: $accumulator"))
 end
@@ -498,16 +497,13 @@ function _global_default_value(
     tables = _family_tables(geometry, family)
 
     if isnothing(collision)
-        indices = isnothing(inside.inside_of) ? () :
-            isnothing(inside.property_indices) ?
-                sorted_property_indices(geometry, inside.inside_of) :
-                inside.property_indices
-        tables_for_region = if isempty(indices)
+        region_indices = property_indices(geometry, inside)
+        tables_for_region = if isempty(region_indices)
             tables.extracellular
         else
             index_tree = family isa Val{:free} ? geometry.volume.free_index : geometry.volume.bound_index
             table_index = minimum(
-                first(Properties.get_value(index_tree, index, nothing)) for index in indices
+                first(Properties.get_value(index_tree, index, nothing)) for index in region_indices
             )
             tables.volume[table_index]
         end
