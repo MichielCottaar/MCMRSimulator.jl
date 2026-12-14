@@ -561,17 +561,14 @@ function _property_value(
     after_volume = if isnothing(accumulator) || !is_volume_property(prop)
         base
     else
-        selector = family_lookup ? family : pool
         accumulate_value(
             accumulator, getproperty(geometry.volume, name), geometry, inside,
-            selector, base,
+            pool, base,
         )
     end
     retrieve_surface || return after_volume
 
-    surface_value = family_lookup ?
-        get_value(getproperty(geometry.surface, name), collision, family) :
-        get_value(getproperty(geometry.surface, name), collision, pool)
+    surface_value = get_value(getproperty(geometry.surface, name), collision, pool)
     if isnothing(surface_value)
         return isnothing(accumulator) ? base : after_volume
     end
