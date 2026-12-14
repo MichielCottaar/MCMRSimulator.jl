@@ -45,8 +45,7 @@ export FixedGeometry, Intersection, flip, IsInside, collision_normal,
 The fixed representation of a user-defined geometry used by the simulation.
 It contains the geometry, fixed property trees, and lookup tables needed for
 geometry queries. `free_parameter_tables` and `bound_parameter_tables` hold the
-corresponding pool-family tables when the geometry was fixed with
-`GlobalProperties`; otherwise they are `nothing`.
+corresponding pool-family tables.
 """
 struct FixedGeometry{G <: PhysicalGeometry{3}, V, S, O, TF, TB}
     geometry::G
@@ -57,15 +56,11 @@ struct FixedGeometry{G <: PhysicalGeometry{3}, V, S, O, TF, TB}
     bound_parameter_tables::TB
 end
 
-FixedGeometry(geometry, volume, surface, susceptibility) =
-    FixedGeometry(geometry, volume, surface, susceptibility, nothing, nothing)
-
 """Return a tuple of indexed pool tokens for `:free`, `:bound`, or `:all` pools."""
 iter_pools(family::Symbol, geometry::FixedGeometry) =
     iter_pools(Val(family), geometry)
 
-_pool_count(parameter_tables) =
-    isnothing(parameter_tables) ? 0 : length(parameter_tables.pool_names)
+_pool_count(parameter_tables) = length(parameter_tables.pool_names)
 
 iter_pools(::Val{:free}, geometry::FixedGeometry) =
     ntuple(index -> FixedFreePool{index}(), _pool_count(geometry.free_parameter_tables))
@@ -409,8 +404,6 @@ function inside_labels(fixed_geometry::FixedGeometry, inside_indices)
         (; cell, compartment, layer)
     end
     tables = fixed_geometry.free_parameter_tables
-    isnothing(tables) && (tables = fixed_geometry.bound_parameter_tables)
-    isnothing(tables) && return labels
 
     priority = Dict(label => i for (i, label) in enumerate(tables.volume_labels))
     sort!(labels; by=label -> priority[
@@ -503,7 +496,6 @@ function _global_default_value(
     family = _get_family_value(pool)
     _is_pool_family(family) || throw(ArgumentError("pool family must be :free or :bound"))
     tables = _family_tables(geometry, family)
-    isnothing(tables) && return pool isa Val ? nothing : pool
 
     if isnothing(collision)
         indices = isnothing(inside.inside_of) ? () :
@@ -563,18 +555,16 @@ function _property_value(
     end
 
     defaults = _global_default_value(pool, geometry, inside, collision)
-    isnothing(defaults) && family_lookup && throw(ArgumentError(
-        "family-wide property lookup requires GlobalParameterTables",
-    ))
     base = family_lookup ? map(value -> getproperty(value, name), defaults) :
         getproperty(defaults, name)
     accumulator = accumulate_volume(prop)
     after_volume = if isnothing(accumulator) || !is_volume_property(prop)
         base
     else
+        selector = family_lookup ? family : pool
         accumulate_value(
             accumulator, getproperty(geometry.volume, name), geometry, inside,
-            family, base,
+            selector, base,
         )
     end
     retrieve_surface || return after_volume
